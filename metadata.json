@@ -1,0 +1,6 @@
+{
+  "name": "MCO GROUPE — Facturation A4",
+  "description": "Application web légère de facturation 2×A5 sur A4 paysage avec base de données PostgreSQL.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

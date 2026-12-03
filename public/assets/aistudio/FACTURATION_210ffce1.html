@@ -1,0 +1,2100 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MCO GROUPE — Facturation Minimaliste A4</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Police Inter & JetBrains Mono pour les chiffres -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <!-- html2canvas & jsPDF pour la génération PDF A4 haute précision -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+  <style>
+    :root {
+      --a4-width: 297mm;
+      --a4-height: 210mm;
+    }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #f4f4f5;
+      color: #18181b;
+    }
+
+    .font-mono-num {
+      font-family: 'JetBrains Mono', monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Feuille A4 paysage (297mm × 210mm) contenant 2 factures A5 identiques côte à côte */
+    .a4-landscape-sheet {
+      width: 297mm;
+      min-height: 210mm;
+      height: 210mm;
+      background: #ffffff;
+      box-sizing: border-box;
+      position: relative;
+      display: grid;
+      grid-template-columns: 148.5mm 148.5mm;
+      overflow: hidden;
+    }
+
+    /* Chaque moitié A5 (148.5mm × 210mm) strictement identique */
+    .a5-copy-half {
+      width: 148.5mm;
+      min-width: 148.5mm;
+      max-width: 148.5mm;
+      height: 210mm;
+      min-height: 210mm;
+      max-height: 210mm;
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow: hidden;
+      position: relative;
+      background: #ffffff;
+    }
+
+    /* Trait de découpe central superposé sans décaler la largeur des colonnes */
+    .a4-landscape-sheet::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 148.5mm;
+      width: 0;
+      border-left: 1px dashed #d4d4d8;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    /* Ajustement responsive de l'aperçu A4 paysage sur les écrans */
+    .a4-preview-wrapper {
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      width: 100%;
+    }
+
+    @media (max-width: 640px) {
+      .a4-scale-container {
+        transform: scale(0.31);
+        transform-origin: top center;
+        height: 67mm;
+      }
+    }
+
+    @media (min-width: 641px) and (max-width: 1279px) {
+      .a4-scale-container {
+        transform: scale(0.56);
+        transform-origin: top center;
+        height: 120mm;
+      }
+    }
+
+    @media (min-width: 1280px) {
+      .a4-scale-container {
+        transform: scale(0.54);
+        transform-origin: top center;
+        height: 116mm;
+      }
+    }
+
+    /* Style réaliste du tampon officiel au-dessus du total */
+    .invoice-stamp {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 5px 11px;
+      max-width: 195px;
+      text-align: center;
+      background-color: #ffffff;
+      border-width: 2px;
+      border-style: solid;
+      border-radius: 5px;
+      transform: rotate(-7deg);
+      font-family: 'JetBrains Mono', monospace;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      user-select: none;
+      opacity: 0.92;
+    }
+
+    .invoice-stamp-paid {
+      color: #059669;
+      border-color: #059669;
+    }
+
+    .invoice-stamp-pending {
+      color: #d97706;
+      border-color: #d97706;
+    }
+
+    /* Styles d'impression dédiés au format A4 paysage (2 × A5 côte à côte) */
+    @media print {
+      @page {
+        size: A4 landscape;
+        margin: 0 !important;
+      }
+
+      html, body {
+        width: 297mm !important;
+        height: 210mm !important;
+        max-width: 297mm !important;
+        max-height: 210mm !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: hidden !important;
+        background: #ffffff !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+        color-adjust: exact !important;
+      }
+
+      /* Masquer totalement l'interface de navigation, les vues secondaires et les modales */
+      .no-print,
+      header,
+      #view-company,
+      #view-database,
+      #confirm-modal,
+      #toast-container {
+        display: none !important;
+      }
+
+      /* Réinitialiser tous les conteneurs parents de l'aperçu */
+      #view-editor,
+      #view-editor > div,
+      #preview-column,
+      .a4-preview-wrapper,
+      .a4-scale-container {
+        display: block !important;
+        position: static !important;
+        width: 297mm !important;
+        height: 210mm !important;
+        max-width: 297mm !important;
+        max-height: 210mm !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        transform: none !important;
+        zoom: 1 !important;
+        overflow: hidden !important;
+        background: #ffffff !important;
+      }
+
+      /* Feuille A4 paysage exacte sans ombre ni bordure écran */
+      #invoice-print-area {
+        position: relative !important;
+        left: 0 !important;
+        top: 0 !important;
+        width: 297mm !important;
+        height: 210mm !important;
+        max-width: 297mm !important;
+        max-height: 210mm !important;
+        margin: 0 !important;
+        box-shadow: none !important;
+        border: none !important;
+        border-radius: 0 !important;
+        transform: none !important;
+        zoom: 1 !important;
+        background: #ffffff !important;
+        page-break-before: avoid !important;
+        break-before: avoid !important;
+        page-break-after: avoid !important;
+        break-after: avoid !important;
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+        color-adjust: exact !important;
+      }
+
+      /* Garantir la netteté et les tracés du logo SVG à l'impression */
+      #invoice-print-area svg,
+      #invoice-print-area svg * {
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+    }
+
+    /* Barre de défilement discrète */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #d4d4d8;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #a1a1aa;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-zinc-900 selection:text-white">
+
+  <!-- Barre de navigation supérieure -->
+  <header class="no-print sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-zinc-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <!-- Identité -->
+      <div class="flex items-center gap-3">
+        <div id="header-logo-mini" class="w-10 h-10 flex-shrink-0"></div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 id="header-company-title" class="font-bold text-zinc-900 tracking-tight text-base sm:text-lg leading-none">MCO GROUPE</h1>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-zinc-100 text-zinc-700 border border-zinc-200">
+              2 × A5 sur A4 Paysage
+            </span>
+          </div>
+          <p class="text-xs text-zinc-500 mt-0.5 hidden sm:block">Facturation minimaliste &amp; Base de données</p>
+        </div>
+      </div>
+
+      <!-- Navigation & Actions Principales -->
+      <div class="flex items-center gap-2 sm:gap-3">
+        <!-- Onglets Éditeur / Base de données / Infos MCO GROUPE -->
+        <nav class="flex items-center bg-zinc-100 p-1 rounded-xl border border-zinc-200/80">
+          <button type="button" id="tab-editor" onclick="switchTab('editor')"
+            class="flex items-center gap-2 px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-all bg-white text-zinc-900 shadow-sm">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
+            </svg>
+            <span>Éditeur</span>
+          </button>
+
+          <button type="button" id="tab-database" onclick="switchTab('database')"
+            class="flex items-center gap-2 px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-all text-zinc-600 hover:text-zinc-900">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4"/>
+            </svg>
+            <span class="hidden md:inline">Base de données</span>
+            <span class="md:hidden">Base</span>
+            <span id="db-count-badge" class="px-1.5 py-0.2 text-[11px] font-mono-num rounded-full bg-zinc-200 text-zinc-800">0</span>
+          </button>
+
+          <button type="button" id="tab-company" onclick="switchTab('company')"
+            class="flex items-center gap-2 px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-all text-zinc-600 hover:text-zinc-900">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/>
+            </svg>
+            <span class="hidden lg:inline">Infos MCO GROUPE</span>
+            <span class="lg:hidden">Entreprise</span>
+          </button>
+        </nav>
+
+        <!-- Bouton Nouvelle Facture -->
+        <button type="button" onclick="createNewInvoice()" title="Créer une nouvelle facture vierge"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+          </svg>
+          <span class="hidden md:inline">Nouvelle</span>
+        </button>
+
+        <!-- Bouton Enregistrer en Base -->
+        <button type="button" onclick="saveCurrentInvoice()"
+          class="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-medium bg-zinc-900 text-white hover:bg-zinc-800 transition shadow-sm">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
+          </svg>
+          <span id="btn-save-label">Enregistrer</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- VUE 1 : ÉDITEUR + APERÇU A4 EN TEMPS RÉEL -->
+  <main id="view-editor" class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
+    <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+
+      <!-- COLONNE GAUCHE : FORMULAIRE DE SAISIE -->
+      <div class="no-print xl:col-span-6 space-y-5">
+
+        <!-- Carte récapitulative rapide Émetteur (MCO GROUPE) avec accès direct à la modification -->
+        <div class="bg-white rounded-2xl border border-zinc-200/90 px-4 py-3 flex items-center justify-between gap-3 shadow-xs">
+          <div class="flex items-center gap-3 min-w-0">
+            <div id="editor-company-logo-mini" class="w-9 h-9 rounded-full border border-zinc-200 bg-white p-0.5 flex-shrink-0"></div>
+            <div class="min-w-0">
+              <p id="editor-company-summary-name" class="text-xs font-bold text-zinc-900 truncate">MCO GROUPE</p>
+              <p id="editor-company-summary-meta" class="text-[11px] text-zinc-500 truncate">Antananarivo, Madagascar • +261 34 00 000 00</p>
+            </div>
+          </div>
+          <button type="button" onclick="switchTab('company')"
+            class="flex-shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-zinc-100 hover:bg-zinc-200/80 text-zinc-800 transition">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/>
+            </svg>
+            Modifier infos MCO
+          </button>
+        </div>
+
+        <!-- Bannière mode réédition si actif -->
+        <div id="edit-mode-banner" class="hidden bg-zinc-900 text-white px-4 py-3 rounded-2xl flex items-center justify-between gap-3 shadow-sm">
+          <div class="flex items-center gap-2.5 text-xs sm:text-sm">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span>Mode réédition : <strong id="edit-mode-number" class="font-mono-num"></strong></span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="duplicateAsNew()" class="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-medium transition">
+              Dupliquer en nouvelle
+            </button>
+            <button type="button" onclick="createNewInvoice()" class="px-2.5 py-1 rounded-lg bg-white text-zinc-900 hover:bg-zinc-100 text-xs font-medium transition">
+              Quitter
+            </button>
+          </div>
+        </div>
+
+        <!-- 1. Informations générales de la facture -->
+        <section class="bg-white rounded-2xl border border-zinc-200/90 p-5 shadow-xs space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-semibold uppercase tracking-wider text-zinc-900 flex items-center gap-2">
+              <span class="w-5 h-5 rounded-md bg-zinc-900 text-white text-[11px] flex items-center justify-center font-bold">1</span>
+              Détails de la facture
+            </h2>
+            <div class="flex items-center gap-2">
+              <label for="currency-select" class="text-xs text-zinc-500">Devise :</label>
+              <select id="currency-select" onchange="updateFormField('currency', this.value)"
+                class="text-xs font-medium bg-zinc-50 border border-zinc-200 rounded-lg px-2.5 py-1.5 text-zinc-800 focus:outline-none focus:border-zinc-900">
+                <option value="Ar">Ar (Ariary)</option>
+                <option value="€">€ (Euro)</option>
+                <option value="$">$ (USD)</option>
+                <option value="FCFA">FCFA</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label class="block text-xs font-medium text-zinc-600 mb-1">Numéro de facture</label>
+              <input type="text" id="input-number" oninput="updateFormField('number', this.value)"
+                placeholder="FAC-2026-001"
+                class="w-full px-3 py-2 rounded-xl border border-zinc-200 text-sm font-mono-num font-medium focus:outline-none focus:border-zinc-900" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-zinc-600 mb-1">Statut</label>
+              <select id="input-status" onchange="updateFormField('status', this.value)"
+                class="w-full px-3 py-2 rounded-xl border border-zinc-200 text-sm bg-white focus:outline-none focus:border-zinc-900">
+                <option value="Payée">Payée</option>
+                <option value="En attente">En attente</option>
+                <option value="Brouillon">Brouillon</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-zinc-600 mb-1">Date d'émission</label>
+              <input type="date" id="input-date" onchange="updateFormField('date', this.value)"
+                class="w-full px-3 py-2 rounded-xl border border-zinc-200 text-sm focus:outline-none focus:border-zinc-900" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-zinc-600 mb-1">Date d'échéance</label>
+              <input type="date" id="input-dueDate" onchange="updateFormField('dueDate', this.value)"
+                class="w-full px-3 py-2 rounded-xl border border-zinc-200 text-sm focus:outline-none focus:border-zinc-900" />
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. Informations Client (avec auto-complétion) -->
+        <section class="bg-white rounded-2xl border border-zinc-200/90 p-5 shadow-xs space-y-4">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-sm font-semibold uppercase tracking-wider text-zinc-900 flex items-center gap-2">
+              <span class="w-5 h-5 rounded-md bg-zinc-900 text-white text-[11px] flex items-center justify-center font-bold">2</span>
+              Client
+            </h2>
+            <div class="relative">
+              <select id="saved-clients-select" onchange="selectSavedClient(this.value)"
+                class="text-xs bg-zinc-50 border border-zinc-200 rounded-lg px-2.5 py-1.5 text-zinc-700 max-w-[200px] focus:outline-none focus:border-zinc-900">
+                <option value="">-- Clients enregistrés --</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div class="sm:col-span-2">
+              <label class="block text-xs font-medium text-zinc-600 mb-1">Nom du client ou Entreprise *</label>
+              <input type="text" id="input-clientName" list="clients-datalist" oninput="updateFormField('clientName', this.value)"
+                placeholder="Ex: Société RAVINALA SARL"
+                class="w-full px-3 py-2 rounded-xl border border-zinc-200 text-sm focus:outline-none focus:border-zinc-900" />
+              <datalist id="clients-datalist"></datalist>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-zinc-600 mb-1">Téléphone</label>
+              <input type="text" id="input-clientPhone" oninput="updateFormField('clientPhone', this.value)"
+                placeholder="+261 34 00 000 00"
+                class="w-full px-3 py-2 rounded-xl border border-zinc-200 text-sm focus:outline-none focus:border-zinc-900" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-zinc-600 mb-1">Email ou NIF / STAT</label>
+              <input type="text" id="input-clientEmail" oninput="updateFormField('clientEmail', this.value)"
+                placeholder="client@exemple.mg"
+                class="w-full px-3 py-2 rounded-xl border border-zinc-200 text-sm focus:outline-none focus:border-zinc-900" />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block text-xs font-medium text-zinc-600 mb-1">Adresse</label>
+              <input type="text" id="input-clientAddress" oninput="updateFormField('clientAddress', this.value)"
+                placeholder="Lot II M 45, Antananarivo 101"
+                class="w-full px-3 py-2 rounded-xl border border-zinc-200 text-sm focus:outline-none focus:border-zinc-900" />
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. Articles & Prestations -->
+        <section class="bg-white rounded-2xl border border-zinc-200/90 p-5 shadow-xs space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-semibold uppercase tracking-wider text-zinc-900 flex items-center gap-2">
+              <span class="w-5 h-5 rounded-md bg-zinc-900 text-white text-[11px] flex items-center justify-center font-bold">3</span>
+              Articles &amp; Prestations
+            </h2>
+            <button type="button" onclick="addItemRow()"
+              class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-medium bg-zinc-900 text-white hover:bg-zinc-800 transition">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+              </svg>
+              Ajouter une ligne
+            </button>
+          </div>
+
+          <div id="items-editor-list" class="space-y-2.5">
+            <!-- Généré dynamiquement -->
+          </div>
+
+          <!-- Remise, TVA et Notes -->
+          <div class="pt-3 border-t border-zinc-100 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label class="block text-xs font-medium text-zinc-600 mb-1">Remise globale (%)</label>
+              <input type="number" min="0" max="100" step="0.5" id="input-discount" oninput="updateFormField('discount', parseFloat(this.value) || 0)"
+                class="w-full px-3 py-2 rounded-xl border border-zinc-200 text-sm font-mono-num focus:outline-none focus:border-zinc-900" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-zinc-600 mb-1">TVA / Taxe (%)</label>
+              <input type="number" min="0" max="100" step="0.5" id="input-tax" oninput="updateFormField('tax', parseFloat(this.value) || 0)"
+                class="w-full px-3 py-2 rounded-xl border border-zinc-200 text-sm font-mono-num focus:outline-none focus:border-zinc-900" />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block text-xs font-medium text-zinc-600 mb-1">Notes / Conditions de règlement</label>
+              <textarea id="input-notes" rows="2" oninput="updateFormField('notes', this.value)"
+                placeholder="Merci pour votre confiance..."
+                class="w-full px-3 py-2 rounded-xl border border-zinc-200 text-sm focus:outline-none focus:border-zinc-900"></textarea>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- COLONNE DROITE : APERÇU EN DIRECT 2 × A5 SUR A4 PAYSAGE + BOUTONS IMPRIMER / PDF -->
+      <div id="preview-column" class="xl:col-span-6 xl:sticky xl:top-22 space-y-4">
+        <!-- Barre d'outils Impression & PDF -->
+        <div class="no-print bg-white rounded-2xl border border-zinc-200/90 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+          <div class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-zinc-900"></span>
+            <span class="text-xs font-semibold text-zinc-800">Aperçu 2 × A5 sur A4 Paysage</span>
+            <span class="text-[11px] text-zinc-400 font-mono-num">(297 × 210 mm)</span>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="printA4Invoice()"
+              class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium border border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-50 transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
+              </svg>
+              Imprimer (2 × A5)
+            </button>
+
+            <button type="button" id="btn-export-pdf" onclick="exportToPDF()"
+              class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-medium bg-zinc-900 text-white hover:bg-zinc-800 transition shadow-sm">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+              </svg>
+              <span>Télécharger PDF</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Conteneur de la feuille A4 paysage contenant 2 factures A5 identiques -->
+        <div class="a4-preview-wrapper pb-4">
+          <div class="a4-scale-container">
+            <!-- FEUILLE A4 PAYSAGE IMPRIMABLE (297mm x 210mm) -->
+            <div id="invoice-print-area" class="a4-landscape-sheet shadow-xl border border-zinc-200/80 rounded-sm text-zinc-900">
+
+              <!-- EXEMPLAIRE 1 (A5 GAUCHE : 148.5mm × 210mm) -->
+              <div id="invoice-copy-primary" class="a5-copy-half p-[9mm]">
+
+                <!-- Haut de facture : Logo + Infos entreprise & Titre Facture -->
+                <div>
+                  <div class="flex items-start justify-between gap-3 pb-3.5 border-b-2 border-zinc-900">
+                    <!-- Bloc Logo + Émetteur -->
+                    <div class="flex items-center gap-2.5 min-w-0">
+                      <div data-field="logo-slot" class="w-[19mm] h-[19mm] flex-shrink-0 flex items-center justify-center"></div>
+                      <div class="space-y-0.5 min-w-0">
+                        <h2 data-field="company-name" class="text-[13px] font-bold tracking-tight text-zinc-950 uppercase leading-[1.3] pb-0.5 break-words">MCO GROUPE</h2>
+                        <p data-field="company-tagline" class="text-[7.5px] uppercase tracking-wider text-zinc-500 font-medium leading-[1.35]">Produits Locaux • Logiciels • Marketing</p>
+                        <div class="pt-1 text-[8px] text-zinc-600 leading-[1.4]">
+                          <p data-field="company-address">Antananarivo, Madagascar</p>
+                          <p data-field="company-contact">+261 34 00 000 00 • contact@mcogroupe.mg</p>
+                          <p data-field="company-website" class="text-zinc-500"></p>
+                          <p data-field="company-taxId" class="text-zinc-500"></p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- Bloc Numéro & Dates -->
+                    <div class="text-right flex-shrink-0">
+                      <span class="inline-block text-[16px] font-light tracking-[0.16em] uppercase text-zinc-950 leading-none">FACTURE</span>
+                      <p data-field="number" class="font-mono-num text-[10px] font-semibold text-zinc-900 mt-1">FAC-2026-001</p>
+                      <div class="mt-2 space-y-0.5 text-[8px] text-zinc-600">
+                        <p>Émise le : <span data-field="date" class="font-medium text-zinc-900">02/12/2026</span></p>
+                        <p data-field="dueDate-row">Échéance : <span data-field="dueDate" class="font-medium text-zinc-900">17/12/2026</span></p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Bloc Destinataire (Client) -->
+                  <div class="mt-3.5 mb-3.5">
+                    <div class="bg-zinc-50/90 border border-zinc-200/90 rounded-lg px-3.5 py-2.5 w-full">
+                      <p class="text-[7.5px] uppercase tracking-widest text-zinc-400 font-semibold mb-0.5">Facturé à</p>
+                      <p data-field="clientName" class="text-[10.5px] font-bold text-zinc-900">Client Passager</p>
+                      <div class="text-[8.5px] text-zinc-600 mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5">
+                        <span data-field="clientAddress"></span>
+                        <span data-field="clientPhone"></span>
+                        <span data-field="clientEmail"></span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Tableau des articles -->
+                  <div class="mt-2">
+                    <table class="w-full text-left border-collapse">
+                      <thead>
+                        <tr class="border-b-2 border-zinc-900 text-[8px] uppercase tracking-wider text-zinc-500">
+                          <th class="py-1.5 font-semibold w-[50%]">Désignation</th>
+                          <th class="py-1.5 font-semibold text-center w-[12%]">Qté</th>
+                          <th class="py-1.5 font-semibold text-right w-[19%]">P.U.</th>
+                          <th class="py-1.5 font-semibold text-right w-[19%]">Total</th>
+                        </tr>
+                      </thead>
+                      <tbody data-field="items-body" class="divide-y divide-zinc-200/80 text-[9px]">
+                        <!-- Lignes générées dynamiquement -->
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <!-- Bas de facture : Totaux + Tampon de statut + Notes + Pied de page -->
+                <div class="pt-2.5">
+                  <div class="flex justify-between items-start gap-3 border-t border-zinc-200 pt-2.5">
+                    <!-- Notes / Conditions / RIB -->
+                    <div class="w-[50%] text-[8px] text-zinc-500 leading-relaxed space-y-1.5">
+                      <div>
+                        <p class="font-semibold text-zinc-700 uppercase tracking-wider text-[7.5px] mb-0.5">Conditions &amp; Notes</p>
+                        <p data-field="notes" class="whitespace-pre-line">Merci pour votre confiance.</p>
+                      </div>
+                      <div data-field="company-bank-box" class="hidden pt-1 border-t border-zinc-100">
+                        <p class="font-semibold text-zinc-700 uppercase tracking-wider text-[7px]">Banque / Mobile Money</p>
+                        <p data-field="company-bank" class="font-mono-num text-[7.5px] text-zinc-600 whitespace-pre-line"></p>
+                      </div>
+                    </div>
+
+                    <!-- Tampon au-dessus du bloc des totaux à droite -->
+                    <div class="w-[50%] flex flex-col items-end">
+                      <div class="pb-3.5 pr-2 min-h-[54px] flex items-center justify-end overflow-visible">
+                        <div data-field="stamp" class="hidden invoice-stamp py-1.5 px-3">
+                          <span data-field="stamp-label" class="text-[8.5px] leading-[1.25] block">PAYÉE</span>
+                          <span data-field="stamp-sub" class="text-[6.5px] tracking-[0.12em] font-semibold leading-[1.3] mt-0.5 block">MCO GROUPE</span>
+                        </div>
+                      </div>
+
+                      <div class="w-full space-y-1 text-[8.5px]">
+                        <div class="flex justify-between text-zinc-600">
+                          <span>Sous-total</span>
+                          <span data-field="subtotal" class="font-mono-num font-medium text-zinc-900">0 Ar</span>
+                        </div>
+                        <div data-field="discount-row" class="hidden flex justify-between text-zinc-600">
+                          <span>Remise (<span data-field="discount-rate">0</span>%)</span>
+                          <span data-field="discount-amount" class="font-mono-num text-zinc-900">- 0 Ar</span>
+                        </div>
+                        <div data-field="tax-row" class="hidden flex justify-between text-zinc-600">
+                          <span>TVA (<span data-field="tax-rate">0</span>%)</span>
+                          <span data-field="tax-amount" class="font-mono-num text-zinc-900">+ 0 Ar</span>
+                        </div>
+                        <div class="flex justify-between items-baseline border-t-2 border-zinc-900 pt-1.5 mt-1">
+                          <span class="text-[9px] font-bold uppercase tracking-wider text-zinc-950">Total Net</span>
+                          <span data-field="total" class="font-mono-num text-[11.5px] font-bold text-zinc-950">0 Ar</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Pied de page minimaliste -->
+                  <div class="mt-3 pt-2 pb-0.5 border-t border-zinc-100 flex items-center justify-between gap-2 text-[7px] leading-[1.45] text-zinc-400">
+                    <span data-field="company-footer" class="max-w-[78%] break-words">MCO GROUPE — Produits locaux • Logiciels • Marketing</span>
+                    <span class="font-mono-num flex-shrink-0">Format A5</span>
+                  </div>
+                </div>
+
+              </div>
+
+              <!-- EXEMPLAIRE 2 (A5 DROITE : 148.5mm × 210mm, cloné automatiquement à l'identique) -->
+              <div id="invoice-copy-secondary" class="a5-copy-half p-[9mm]"></div>
+
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <!-- VUE 2 : PANNEAU DÉDIÉ AUX INFORMATIONS DE MCO GROUPE -->
+  <main id="view-company" class="no-print hidden flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white rounded-2xl border border-zinc-200 p-5 shadow-xs">
+      <div>
+        <h2 class="text-lg font-bold text-zinc-900">Paramètres &amp; Informations de MCO GROUPE</h2>
+        <p class="text-xs sm:text-sm text-zinc-500 mt-0.5">Toutes vos modifications sont sauvegardées automatiquement dans la base locale et appliquées à vos factures A4.</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <button type="button" onclick="resetCompanyToDefaults()"
+          class="px-3.5 py-2 rounded-xl text-xs font-medium border border-zinc-200 text-zinc-700 hover:bg-zinc-50 transition">
+          Réinitialiser par défaut
+        </button>
+        <button type="button" onclick="saveCompanyAndReturn()"
+          class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-medium bg-zinc-900 text-white hover:bg-zinc-800 transition shadow-sm">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
+          </svg>
+          Enregistrer &amp; voir l'aperçu A4
+        </button>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <!-- Colonne Logo & Identité visuelle -->
+      <div class="lg:col-span-4 space-y-5">
+        <section class="bg-white rounded-2xl border border-zinc-200 p-5 space-y-4">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-zinc-900">Logo de l'entreprise</h3>
+          <div class="flex flex-col items-center justify-center p-6 bg-zinc-50 rounded-2xl border border-dashed border-zinc-300">
+            <div id="settings-logo-preview" class="w-36 h-36 flex items-center justify-center"></div>
+          </div>
+          <div class="flex flex-col gap-2">
+            <label class="w-full text-center cursor-pointer px-4 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-xs font-medium text-white transition">
+              Importer une image de logo
+              <input type="file" accept="image/*" class="hidden" onchange="handleLogoUpload(event)" />
+            </label>
+            <button type="button" onclick="resetDefaultLogo()" id="btn-reset-logo"
+              class="hidden w-full px-4 py-2 rounded-xl border border-zinc-200 hover:bg-zinc-50 text-xs font-medium text-zinc-700 transition">
+              Restaurer le logo vectoriel MCO GROUPE
+            </button>
+          </div>
+          <p class="text-[11px] text-zinc-500 leading-relaxed">
+            Le logo vectoriel MCO GROUPE s'adapte dynamiquement si vous modifiez le nom ou le slogan ci-contre (lorsque le logo vectoriel par défaut est actif).
+          </p>
+        </section>
+
+        <!-- Paramètres de facturation par défaut -->
+        <section class="bg-white rounded-2xl border border-zinc-200 p-5 space-y-4">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-zinc-900">Valeurs par défaut des factures</h3>
+          <div class="space-y-3">
+            <div>
+              <label class="block text-xs font-medium text-zinc-600 mb-1">Préfixe de numérotation</label>
+              <input type="text" id="company-invoicePrefix" oninput="updateCompanyField('invoicePrefix', this.value)"
+                placeholder="FAC"
+                class="w-full px-3 py-2 rounded-xl border border-zinc-200 text-sm font-mono-num focus:outline-none focus:border-zinc-900" />
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-medium text-zinc-600 mb-1">Devise par défaut</label>
+                <select id="company-defaultCurrency" onchange="updateCompanyField('defaultCurrency', this.value)"
+                  class="w-full px-3 py-2 rounded-xl border border-zinc-200 text-sm bg-white focus:outline-none focus:border-zinc-900">
+                  <option value="Ar">Ar (Ariary)</option>
+                  <option value="€">€ (Euro)</option>
+                  <option value="$">$ (USD)</option>
+                  <option value="FCFA">FCFA</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-zinc-600 mb-1">TVA par défaut (%)</label>
+                <input type="number" min="0" max="100" step="0.5" id="company-defaultTax" oninput="updateCompanyField('defaultTax', parseFloat(this.value) || 0)"
+                  class="w-full px-3 py-2 rounded-xl border border-zinc-200 text-sm font-mono-num focus:outline-none focus:border-zinc-900" />
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Colonne Coordonnées, Fiscalité & Paiement -->
+      <div class="lg:col-span-8 space-y-5">
+        <section class="bg-white rounded-2xl border border-zinc-200 p-5 space-y-4">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-zinc-900">Identité &amp; Coordonnées</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-medium text-zinc-600 mb-1">Nom de l'entreprise *</label>
+              <input type="text" id="company-name" oninput="updateCompanyField('name', this.value)"
+                placeholder="MCO GROUPE"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-zinc-200 text-sm font-semibold focus:outline-none focus:border-zinc-900" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-zinc-600 mb-1">Slogan / Sous-titre du logo</label>
+              <input type="text" id="company-tagline" oninput="updateCompanyField('tagline', this.value)"
+                placeholder="PRODUITS LOCAUX • LOGICIELS • MARKETING"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-zinc-200 text-sm focus:outline-none focus:border-zinc-900" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-zinc-600 mb-1">Téléphone(s)</label>
+              <input type="text" id="company-phone" oninput="updateCompanyField('phone', this.value)"
+                placeholder="+261 34 00 000 00"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-zinc-200 text-sm focus:outline-none focus:border-zinc-900" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-zinc-600 mb-1">Adresse Email</label>
+              <input type="email" id="company-email" oninput="updateCompanyField('email', this.value)"
+                placeholder="contact@mcogroupe.mg"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-zinc-200 text-sm focus:outline-none focus:border-zinc-900" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-zinc-600 mb-1">Site Web</label>
+              <input type="text" id="company-website" oninput="updateCompanyField('website', this.value)"
+                placeholder="www.mcogroupe.mg"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-zinc-200 text-sm focus:outline-none focus:border-zinc-900" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-zinc-600 mb-1">Adresse physique / Siège social</label>
+              <input type="text" id="company-address" oninput="updateCompanyField('address', this.value)"
+                placeholder="Antananarivo, Madagascar"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-zinc-200 text-sm focus:outline-none focus:border-zinc-900" />
+            </div>
+          </div>
+        </section>
+
+        <section class="bg-white rounded-2xl border border-zinc-200 p-5 space-y-4">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-zinc-900">Informations Fiscales (NIF / STAT / RCS)</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label class="block text-xs font-medium text-zinc-600 mb-1">NIF</label>
+              <input type="text" id="company-nif" oninput="updateCompanyField('nif', this.value)"
+                placeholder="0000000000"
+                class="w-full px-3.5 py-2 rounded-xl border border-zinc-200 text-sm font-mono-num focus:outline-none focus:border-zinc-900" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-zinc-600 mb-1">STAT</label>
+              <input type="text" id="company-stat" oninput="updateCompanyField('stat', this.value)"
+                placeholder="00000 00 0000 0 00000"
+                class="w-full px-3.5 py-2 rounded-xl border border-zinc-200 text-sm font-mono-num focus:outline-none focus:border-zinc-900" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-zinc-600 mb-1">RCS</label>
+              <input type="text" id="company-rcs" oninput="updateCompanyField('rcs', this.value)"
+                placeholder="2026 B 00000"
+                class="w-full px-3.5 py-2 rounded-xl border border-zinc-200 text-sm font-mono-num focus:outline-none focus:border-zinc-900" />
+            </div>
+          </div>
+        </section>
+
+        <section class="bg-white rounded-2xl border border-zinc-200 p-5 space-y-4">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-zinc-900">Règlement &amp; Mentions de pied de page</h3>
+          <div class="grid grid-cols-1 gap-4">
+            <div>
+              <label class="block text-xs font-medium text-zinc-600 mb-1">RIB / Coordonnées Bancaires / Mobile Money (affiché sur la facture)</label>
+              <textarea id="company-bankDetails" rows="2" oninput="updateCompanyField('bankDetails', this.value)"
+                placeholder="Ex: BNI Madagascar : 00005 00001 12345678901 23 | MVola : 034 00 000 00 (MCO GROUPE)"
+                class="w-full px-3.5 py-2 rounded-xl border border-zinc-200 text-sm focus:outline-none focus:border-zinc-900"></textarea>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-zinc-600 mb-1">Mentions légales en pied de page A4</label>
+              <input type="text" id="company-footerNote" oninput="updateCompanyField('footerNote', this.value)"
+                placeholder="MCO GROUPE — Produits locaux • Logiciels • Marketing"
+                class="w-full px-3.5 py-2 rounded-xl border border-zinc-200 text-sm focus:outline-none focus:border-zinc-900" />
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <!-- VUE 3 : BASE DE DONNÉES & HISTORIQUE DES FACTURES -->
+  <main id="view-database" class="no-print hidden flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+    <!-- En-tête de la base de données + Statistiques -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="bg-white rounded-2xl border border-zinc-200 p-4">
+        <p class="text-xs text-zinc-500 font-medium">Total factures</p>
+        <p id="stat-total-count" class="text-2xl font-bold font-mono-num text-zinc-900 mt-1">0</p>
+      </div>
+      <div class="bg-white rounded-2xl border border-zinc-200 p-4">
+        <p class="text-xs text-zinc-500 font-medium">Factures payées</p>
+        <p id="stat-paid-count" class="text-2xl font-bold font-mono-num text-zinc-900 mt-1">0</p>
+      </div>
+      <div class="bg-white rounded-2xl border border-zinc-200 p-4">
+        <p class="text-xs text-zinc-500 font-medium">En attente</p>
+        <p id="stat-pending-count" class="text-2xl font-bold font-mono-num text-zinc-900 mt-1">0</p>
+      </div>
+      <div class="bg-white rounded-2xl border border-zinc-200 p-4">
+        <p class="text-xs text-zinc-500 font-medium">Clients enregistrés</p>
+        <p id="stat-clients-count" class="text-2xl font-bold font-mono-num text-zinc-900 mt-1">0</p>
+      </div>
+    </div>
+
+    <!-- Barre de recherche, filtres et sauvegarde JSON/CSV -->
+    <div class="bg-white rounded-2xl border border-zinc-200 p-4 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+      <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 flex-1">
+        <div class="relative flex-1 max-w-md">
+          <svg class="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+          </svg>
+          <input type="text" id="db-search" oninput="renderDatabaseTable()"
+            placeholder="Rechercher par numéro, client, date..."
+            class="w-full pl-9 pr-3 py-2 rounded-xl border border-zinc-200 text-sm focus:outline-none focus:border-zinc-900" />
+        </div>
+
+        <select id="db-filter-status" onchange="renderDatabaseTable()"
+          class="px-3 py-2 rounded-xl border border-zinc-200 text-sm bg-white focus:outline-none focus:border-zinc-900">
+          <option value="ALL">Tous les statuts</option>
+          <option value="Payée">Payée</option>
+          <option value="En attente">En attente</option>
+          <option value="Brouillon">Brouillon</option>
+        </select>
+      </div>
+
+      <!-- Export / Import Base de données -->
+      <div class="flex flex-wrap items-center gap-2">
+        <button onclick="exportCSV()"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 transition">
+          Exporter CSV
+        </button>
+        <button onclick="exportDatabaseJSON()"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 transition">
+          Sauvegarde JSON
+        </button>
+        <label class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-zinc-900 text-white hover:bg-zinc-800 transition">
+          Importer JSON
+          <input type="file" accept=".json" class="hidden" onchange="importDatabaseJSON(event)" />
+        </label>
+      </div>
+    </div>
+
+    <!-- Tableau des factures sauvegardées -->
+    <div class="bg-white rounded-2xl border border-zinc-200 overflow-hidden shadow-xs">
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="bg-zinc-50 border-b border-zinc-200 text-[11px] uppercase tracking-wider text-zinc-500">
+              <th class="py-3.5 px-4 font-semibold">N° Facture</th>
+              <th class="py-3.5 px-4 font-semibold">Date</th>
+              <th class="py-3.5 px-4 font-semibold">Client</th>
+              <th class="py-3.5 px-4 font-semibold text-right">Montant Total</th>
+              <th class="py-3.5 px-4 font-semibold text-center">Statut</th>
+              <th class="py-3.5 px-4 font-semibold text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="db-table-body" class="divide-y divide-zinc-100 text-sm">
+            <!-- Lignes injectées via JS -->
+          </tbody>
+        </table>
+      </div>
+
+      <!-- État vide -->
+      <div id="db-empty-state" class="hidden py-14 px-4 text-center">
+        <p class="text-sm font-medium text-zinc-700">Aucune facture trouvée dans la base de données</p>
+        <p class="text-xs text-zinc-500 mt-1">Créez votre première facture dans l'éditeur et cliquez sur « Enregistrer ».</p>
+        <button onclick="switchTab('editor')" class="mt-4 px-4 py-2 rounded-xl bg-zinc-900 text-white text-xs font-medium hover:bg-zinc-800 transition">
+          Retourner à l'éditeur
+        </button>
+      </div>
+    </div>
+  </main>
+
+  <!-- Modale de confirmation personnalisée (remplace confirm()) -->
+  <div id="confirm-modal" class="no-print hidden fixed inset-0 z-50 bg-zinc-950/40 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl border border-zinc-200 max-w-sm w-full p-5 shadow-xl space-y-4">
+      <h3 id="confirm-modal-title" class="text-base font-bold text-zinc-900">Confirmation</h3>
+      <p id="confirm-modal-message" class="text-sm text-zinc-600"></p>
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="closeConfirmModal()" class="px-3.5 py-2 rounded-xl text-xs font-medium border border-zinc-200 text-zinc-700 hover:bg-zinc-50">
+          Annuler
+        </button>
+        <button id="confirm-modal-action" class="px-3.5 py-2 rounded-xl text-xs font-medium bg-red-600 text-white hover:bg-red-700">
+          Supprimer
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Notification Toast -->
+  <div id="toast-container" class="no-print fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    // =========================================================================
+    // 1. ÉTAT GLOBAL, PARAMÈTRES ENTREPRISE & BASE DE DONNÉES LOCALE
+    // =========================================================================
+    const STORAGE_KEY_INVOICES = 'mco_groupe_invoices_db_v1';
+    const STORAGE_KEY_COMPANY = 'mco_groupe_company_settings_v1';
+
+    const DEFAULT_COMPANY_SETTINGS = {
+      name: 'MCO GROUPE',
+      tagline: 'PRODUITS LOCAUX • LOGICIELS • MARKETING',
+      phone: '+261 34 00 000 00',
+      email: 'contact@mcogroupe.mg',
+      website: 'www.mcogroupe.mg',
+      address: 'Antananarivo, Madagascar',
+      nif: '',
+      stat: '',
+      rcs: '',
+      bankDetails: '',
+      footerNote: 'MCO GROUPE — Produits locaux • Logiciels • Marketing',
+      invoicePrefix: 'FAC',
+      defaultCurrency: 'Ar',
+      defaultTax: 0,
+      customLogoDataUrl: ''
+    };
+
+    let companySettings = { ...DEFAULT_COMPANY_SETTINGS };
+    let invoicesDB = [];
+    let editingInvoiceId = null;
+    let currentInvoice = null;
+
+    function getTodayISO() {
+      const d = new Date();
+      return d.toISOString().split('T')[0];
+    }
+
+    function getDueDateISO(days = 15) {
+      const d = new Date();
+      d.setDate(d.getDate() + days);
+      return d.toISOString().split('T')[0];
+    }
+
+    function formatDateFR(isoStr) {
+      if (!isoStr) return '';
+      const parts = isoStr.split('-');
+      if (parts.length !== 3) return isoStr;
+      return `${parts[2]}/${parts[1]}/${parts[0]}`;
+    }
+
+    function formatMoney(amount, currency = 'Ar') {
+      const num = Number(amount) || 0;
+      const formatted = Math.round(num).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ');
+      return currency === '$' || currency === '€'
+        ? `${formatted} ${currency}`
+        : `${formatted} ${currency}`;
+    }
+
+    function generateDefaultLogoSVG(name = 'MCO GROUPE', tagline = 'PRODUITS LOCAUX • LOGICIELS • MARKETING') {
+      const cleanName = escapeHtml((name || 'MCO GROUPE').toUpperCase());
+      const cleanTag = escapeHtml((tagline || 'PRODUITS LOCAUX • LOGICIELS • MARKETING').toUpperCase());
+      const uid = 'mco_' + Math.random().toString(36).substring(2, 8);
+      return `
+        <svg viewBox="0 0 220 220" class="w-full h-full block" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="110" cy="110" r="102" fill="#ffffff" stroke="#18181b" stroke-width="4.5"/>
+          <circle cx="110" cy="110" r="95" fill="none" stroke="#18181b" stroke-width="1"/>
+          <defs>
+            <path id="${uid}_top" d="M 30,110 A 80,80 0 1,1 190,110"/>
+            <path id="${uid}_bot" d="M 26,114 A 84,84 0 0,0 194,114"/>
+          </defs>
+          <text fill="#18181b" font-family="Inter, sans-serif" font-weight="700" font-size="18.5" letter-spacing="3.5">
+            <textPath href="#${uid}_top" startOffset="50%" text-anchor="middle">${cleanName}</textPath>
+          </text>
+          <text fill="#18181b" font-family="Inter, sans-serif" font-weight="600" font-size="8.6" letter-spacing="1.4">
+            <textPath href="#${uid}_bot" startOffset="50%" text-anchor="middle">${cleanTag}</textPath>
+          </text>
+          <!-- Symbole code </> -->
+          <path d="M98 70 L90 77 L98 84 M122 70 L130 77 L122 84 M113 67 L107 87" stroke="#18181b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+          <!-- Épi de blé gauche -->
+          <path d="M84 134 L84 84" stroke="#18181b" stroke-width="2.4" stroke-linecap="round"/>
+          <ellipse cx="79" cy="94" rx="4.2" ry="2.3" transform="rotate(-35 79 94)" fill="none" stroke="#18181b" stroke-width="2"/>
+          <ellipse cx="89" cy="94" rx="4.2" ry="2.3" transform="rotate(35 89 94)" fill="none" stroke="#18181b" stroke-width="2"/>
+          <ellipse cx="79" cy="105" rx="4.2" ry="2.3" transform="rotate(-35 79 105)" fill="none" stroke="#18181b" stroke-width="2"/>
+          <ellipse cx="89" cy="105" rx="4.2" ry="2.3" transform="rotate(35 89 105)" fill="none" stroke="#18181b" stroke-width="2"/>
+          <ellipse cx="79" cy="116" rx="4.2" ry="2.3" transform="rotate(-35 79 116)" fill="none" stroke="#18181b" stroke-width="2"/>
+          <ellipse cx="89" cy="116" rx="4.2" ry="2.3" transform="rotate(35 89 116)" fill="none" stroke="#18181b" stroke-width="2"/>
+          <!-- Graphique ascendant droite -->
+          <path d="M114 114 L123 104 L131 109 L144 92" stroke="#18181b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+          <path d="M136 92 L144 92 L144 100" stroke="#18181b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+          <line x1="123" y1="113" x2="123" y2="132" stroke="#18181b" stroke-width="2.2" stroke-linecap="round"/>
+          <line x1="133" y1="115" x2="133" y2="132" stroke="#18181b" stroke-width="2.2" stroke-linecap="round"/>
+          <line x1="143" y1="106" x2="143" y2="132" stroke="#18181b" stroke-width="2.2" stroke-linecap="round"/>
+          <!-- Poignée de main centrale -->
+          <path d="M92 126 L104 116 C108 113 114 114 118 118 L128 126 L116 138 C112 141 106 141 102 137 L92 126 Z" fill="#ffffff" stroke="#18181b" stroke-width="2.3" stroke-linejoin="round"/>
+          <path d="M98 134 L106 142 M103 130 L111 138 M108 126 L116 134" stroke="#18181b" stroke-width="2.1" stroke-linecap="round"/>
+        </svg>
+      `;
+    }
+
+    function getLogoMarkup() {
+      if (companySettings.customLogoDataUrl) {
+        return `<img src="${companySettings.customLogoDataUrl}" alt="Logo ${escapeHtml(companySettings.name)}" class="w-full h-full object-contain rounded-full" />`;
+      }
+      return generateDefaultLogoSVG(companySettings.name, companySettings.tagline);
+    }
+
+    function renderLogos() {
+      const markup = getLogoMarkup();
+      const miniHeader = document.getElementById('header-logo-mini');
+      const miniEditor = document.getElementById('editor-company-logo-mini');
+      const settingsPreview = document.getElementById('settings-logo-preview');
+      const resetLogoBtn = document.getElementById('btn-reset-logo');
+
+      if (miniHeader) miniHeader.innerHTML = markup;
+      if (miniEditor) miniEditor.innerHTML = markup;
+      if (settingsPreview) settingsPreview.innerHTML = markup;
+      if (resetLogoBtn) {
+        resetLogoBtn.classList.toggle('hidden', !companySettings.customLogoDataUrl);
+      }
+
+      document.querySelectorAll('#invoice-copy-primary [data-field="logo-slot"]').forEach(el => {
+        el.innerHTML = markup;
+      });
+    }
+
+    // =========================================================================
+    // 2. GESTION DES PARAMÈTRES MCO GROUPE
+    // =========================================================================
+    function loadCompanySettings() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY_COMPANY);
+        if (raw) {
+          companySettings = { ...DEFAULT_COMPANY_SETTINGS, ...JSON.parse(raw) };
+        }
+      } catch (e) {
+        companySettings = { ...DEFAULT_COMPANY_SETTINGS };
+      }
+      updateCompanyHeaderSummary();
+      renderLogos();
+    }
+
+    function persistCompanySettings() {
+      try {
+        localStorage.setItem(STORAGE_KEY_COMPANY, JSON.stringify(companySettings));
+      } catch (e) {
+        showToast("Impossible de sauvegarder les paramètres localement.", "error");
+      }
+    }
+
+    function updateCompanyHeaderSummary() {
+      const titleEl = document.getElementById('header-company-title');
+      const sumName = document.getElementById('editor-company-summary-name');
+      const sumMeta = document.getElementById('editor-company-summary-meta');
+
+      if (titleEl) titleEl.textContent = companySettings.name || 'MCO GROUPE';
+      if (sumName) sumName.textContent = companySettings.name || 'MCO GROUPE';
+      if (sumMeta) {
+        const parts = [companySettings.address, companySettings.phone, companySettings.email].filter(Boolean);
+        sumMeta.textContent = parts.join(' • ') || 'Cliquez sur Modifier pour renseigner vos coordonnées';
+      }
+    }
+
+    function populateCompanyForm() {
+      const fields = [
+        'name', 'tagline', 'phone', 'email', 'website', 'address',
+        'nif', 'stat', 'rcs', 'bankDetails', 'footerNote',
+        'invoicePrefix', 'defaultCurrency', 'defaultTax'
+      ];
+      fields.forEach(key => {
+        const el = document.getElementById(`company-${key}`);
+        if (el) el.value = companySettings[key] ?? '';
+      });
+    }
+
+    function updateCompanyField(field, value) {
+      companySettings[field] = value;
+      persistCompanySettings();
+      updateCompanyHeaderSummary();
+      if (field === 'name' || field === 'tagline') {
+        renderLogos();
+      }
+      renderPreview();
+    }
+
+    function handleLogoUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        companySettings.customLogoDataUrl = e.target.result;
+        persistCompanySettings();
+        renderLogos();
+        renderPreview();
+        showToast("Logo personnalisé importé !");
+      };
+      reader.readAsDataURL(file);
+      event.target.value = '';
+    }
+
+    function resetDefaultLogo() {
+      companySettings.customLogoDataUrl = '';
+      persistCompanySettings();
+      renderLogos();
+      renderPreview();
+      showToast("Logo vectoriel MCO GROUPE restauré.");
+    }
+
+    function resetCompanyToDefaults() {
+      companySettings = { ...DEFAULT_COMPANY_SETTINGS };
+      persistCompanySettings();
+      populateCompanyForm();
+      updateCompanyHeaderSummary();
+      renderLogos();
+      renderPreview();
+      showToast("Informations MCO GROUPE réinitialisées.");
+    }
+
+    function saveCompanyAndReturn() {
+      persistCompanySettings();
+      updateCompanyHeaderSummary();
+      renderLogos();
+      switchTab('editor');
+      showToast("Informations MCO GROUPE enregistrées !");
+    }
+
+    // =========================================================================
+    // 3. GESTION DE LA BASE DE DONNÉES DES FACTURES
+    // =========================================================================
+    function loadInvoicesDB() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY_INVOICES);
+        invoicesDB = raw ? JSON.parse(raw) : [];
+        if (!Array.isArray(invoicesDB)) invoicesDB = [];
+      } catch (e) {
+        invoicesDB = [];
+      }
+      updateDatabaseStats();
+      refreshSavedClientsDropdown();
+    }
+
+    function persistInvoicesDB() {
+      try {
+        localStorage.setItem(STORAGE_KEY_INVOICES, JSON.stringify(invoicesDB));
+      } catch (e) {
+        showToast("Erreur de sauvegarde dans la base locale.", "error");
+      }
+      updateDatabaseStats();
+      refreshSavedClientsDropdown();
+    }
+
+    function generateNextInvoiceNumber() {
+      const prefix = (companySettings.invoicePrefix || 'FAC').trim().toUpperCase();
+      const year = new Date().getFullYear();
+      const base = `${prefix}-${year}-`;
+      let maxSeq = 0;
+
+      invoicesDB.forEach(inv => {
+        if (inv.number && inv.number.startsWith(base)) {
+          const suffix = parseInt(inv.number.slice(base.length), 10);
+          if (!isNaN(suffix) && suffix > maxSeq) maxSeq = suffix;
+        }
+      });
+
+      return `${base}${String(maxSeq + 1).padStart(3, '0')}`;
+    }
+
+    // =========================================================================
+    // 4. ÉDITEUR DE FACTURE & LIGNES D'ARTICLES
+    // =========================================================================
+    function createEmptyInvoiceObject() {
+      return {
+        id: null,
+        number: generateNextInvoiceNumber(),
+        status: 'Payée',
+        date: getTodayISO(),
+        dueDate: getDueDateISO(15),
+        currency: companySettings.defaultCurrency || 'Ar',
+        clientName: '',
+        clientPhone: '',
+        clientEmail: '',
+        clientAddress: '',
+        items: [
+          { description: 'Prestation de service / Produit', qty: 1, price: 50000 }
+        ],
+        discount: 0,
+        tax: Number(companySettings.defaultTax) || 0,
+        notes: 'Merci pour votre confiance.\nRèglement à réception de la facture.'
+      };
+    }
+
+    function createNewInvoice() {
+      editingInvoiceId = null;
+      currentInvoice = createEmptyInvoiceObject();
+      populateInvoiceForm();
+      updateEditBannerState();
+      renderPreview();
+    }
+
+    function loadInvoiceForReEdit(id) {
+      const found = invoicesDB.find(inv => inv.id === id);
+      if (!found) {
+        showToast("Facture introuvable.", "error");
+        return;
+      }
+      editingInvoiceId = found.id;
+      currentInvoice = JSON.parse(JSON.stringify(found));
+      if (!Array.isArray(currentInvoice.items) || currentInvoice.items.length === 0) {
+        currentInvoice.items = [{ description: '', qty: 1, price: 0 }];
+      }
+      populateInvoiceForm();
+      updateEditBannerState();
+      switchTab('editor');
+      showToast(`Facture ${currentInvoice.number} chargée pour réédition.`);
+    }
+
+    function duplicateAsNew() {
+      if (!currentInvoice) return;
+      editingInvoiceId = null;
+      currentInvoice.id = null;
+      currentInvoice.number = generateNextInvoiceNumber();
+      currentInvoice.date = getTodayISO();
+      populateInvoiceForm();
+      updateEditBannerState();
+      renderPreview();
+      showToast(`Dupliquée sous le numéro ${currentInvoice.number}.`);
+    }
+
+    function updateEditBannerState() {
+      const banner = document.getElementById('edit-mode-banner');
+      const numEl = document.getElementById('edit-mode-number');
+      const saveLabel = document.getElementById('btn-save-label');
+
+      if (editingInvoiceId) {
+        banner.classList.remove('hidden');
+        numEl.textContent = currentInvoice.number;
+        saveLabel.textContent = 'Mettre à jour';
+      } else {
+        banner.classList.add('hidden');
+        saveLabel.textContent = 'Enregistrer';
+      }
+    }
+
+    function populateInvoiceForm() {
+      document.getElementById('input-number').value = currentInvoice.number || '';
+      document.getElementById('input-status').value = currentInvoice.status || 'Payée';
+      document.getElementById('input-date').value = currentInvoice.date || '';
+      document.getElementById('input-dueDate').value = currentInvoice.dueDate || '';
+      document.getElementById('currency-select').value = currentInvoice.currency || 'Ar';
+
+      document.getElementById('input-clientName').value = currentInvoice.clientName || '';
+      document.getElementById('input-clientPhone').value = currentInvoice.clientPhone || '';
+      document.getElementById('input-clientEmail').value = currentInvoice.clientEmail || '';
+      document.getElementById('input-clientAddress').value = currentInvoice.clientAddress || '';
+
+      document.getElementById('input-discount').value = currentInvoice.discount ?? 0;
+      document.getElementById('input-tax').value = currentInvoice.tax ?? 0;
+      document.getElementById('input-notes').value = currentInvoice.notes || '';
+
+      renderItemsEditor();
+    }
+
+    function updateFormField(field, value) {
+      currentInvoice[field] = value;
+      if (field === 'number' && editingInvoiceId) {
+        document.getElementById('edit-mode-number').textContent = value;
+      }
+      renderPreview();
+    }
+
+    function renderItemsEditor() {
+      const container = document.getElementById('items-editor-list');
+      if (!container) return;
+      container.innerHTML = '';
+
+      currentInvoice.items.forEach((item, index) => {
+        const row = document.createElement('div');
+        row.className = 'grid grid-cols-12 gap-2 items-center bg-zinc-50/80 p-2.5 rounded-xl border border-zinc-200/80';
+        row.innerHTML = `
+          <div class="col-span-12 sm:col-span-6">
+            <input type="text" value="${escapeHtml(item.description)}"
+              oninput="updateItemRow(${index}, 'description', this.value)"
+              placeholder="Désignation de l'article ou prestation"
+              class="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 bg-white text-xs sm:text-sm focus:outline-none focus:border-zinc-900" />
+          </div>
+          <div class="col-span-4 sm:col-span-2">
+            <input type="number" min="0" step="any" value="${item.qty}"
+              oninput="updateItemRow(${index}, 'qty', parseFloat(this.value) || 0)"
+              placeholder="Qté"
+              class="w-full px-2 py-1.5 rounded-lg border border-zinc-200 bg-white text-xs sm:text-sm text-center font-mono-num focus:outline-none focus:border-zinc-900" />
+          </div>
+          <div class="col-span-6 sm:col-span-3">
+            <input type="number" min="0" step="any" value="${item.price}"
+              oninput="updateItemRow(${index}, 'price', parseFloat(this.value) || 0)"
+              placeholder="Prix unitaire"
+              class="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 bg-white text-xs sm:text-sm text-right font-mono-num focus:outline-none focus:border-zinc-900" />
+          </div>
+          <div class="col-span-2 sm:col-span-1 flex justify-end">
+            <button type="button" onclick="removeItemRow(${index})" title="Supprimer la ligne"
+              class="p-1.5 rounded-lg text-zinc-400 hover:text-red-600 hover:bg-red-50 transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+              </svg>
+            </button>
+          </div>
+        `;
+        container.appendChild(row);
+      });
+    }
+
+    function addItemRow() {
+      currentInvoice.items.push({ description: '', qty: 1, price: 0 });
+      renderItemsEditor();
+      renderPreview();
+    }
+
+    function removeItemRow(index) {
+      if (currentInvoice.items.length <= 1) {
+        currentInvoice.items[0] = { description: '', qty: 1, price: 0 };
+      } else {
+        currentInvoice.items.splice(index, 1);
+      }
+      renderItemsEditor();
+      renderPreview();
+    }
+
+    function updateItemRow(index, field, value) {
+      if (!currentInvoice.items[index]) return;
+      currentInvoice.items[index][field] = value;
+      renderPreview();
+    }
+
+    // =========================================================================
+    // 5. CALCULS & SYNCHRONISATION STRICTEMENT IDENTIQUE DES 2 EXEMPLAIRES A5
+    // =========================================================================
+    function calculateTotals(inv) {
+      const subtotal = (inv.items || []).reduce((sum, item) => {
+        return sum + (Number(item.qty) || 0) * (Number(item.price) || 0);
+      }, 0);
+
+      const discountRate = Math.max(0, Math.min(100, Number(inv.discount) || 0));
+      const discountAmount = subtotal * (discountRate / 100);
+      const afterDiscount = subtotal - discountAmount;
+
+      const taxRate = Math.max(0, Math.min(100, Number(inv.tax) || 0));
+      const taxAmount = afterDiscount * (taxRate / 100);
+      const total = afterDiscount + taxAmount;
+
+      return {
+        subtotal,
+        discountRate,
+        discountAmount,
+        taxRate,
+        taxAmount,
+        total
+      };
+    }
+
+    function renderPreview() {
+      if (!currentInvoice) return;
+      const primary = document.getElementById('invoice-copy-primary');
+      const secondary = document.getElementById('invoice-copy-secondary');
+      if (!primary || !secondary) return;
+
+      const setField = (field, text) => {
+        const el = primary.querySelector(`[data-field="${field}"]`);
+        if (el) el.textContent = text;
+      };
+
+      // Logo émetteur
+      const logoSlot = primary.querySelector('[data-field="logo-slot"]');
+      if (logoSlot) logoSlot.innerHTML = getLogoMarkup();
+
+      // Informations MCO GROUPE
+      setField('company-name', companySettings.name || 'MCO GROUPE');
+      setField('company-tagline', companySettings.tagline || '');
+      setField('company-address', companySettings.address || '');
+
+      const contactParts = [companySettings.phone, companySettings.email].filter(Boolean);
+      setField('company-contact', contactParts.join(' • '));
+
+      const webEl = primary.querySelector('[data-field="company-website"]');
+      if (webEl) {
+        webEl.textContent = companySettings.website || '';
+        webEl.classList.toggle('hidden', !companySettings.website);
+      }
+
+      const taxParts = [];
+      if (companySettings.nif) taxParts.push(`NIF: ${companySettings.nif}`);
+      if (companySettings.stat) taxParts.push(`STAT: ${companySettings.stat}`);
+      if (companySettings.rcs) taxParts.push(`RCS: ${companySettings.rcs}`);
+      const taxIdEl = primary.querySelector('[data-field="company-taxId"]');
+      if (taxIdEl) {
+        taxIdEl.textContent = taxParts.join(' • ');
+        taxIdEl.classList.toggle('hidden', taxParts.length === 0);
+      }
+
+      // Coordonnées bancaires / Mobile Money
+      const bankBox = primary.querySelector('[data-field="company-bank-box"]');
+      const bankText = primary.querySelector('[data-field="company-bank"]');
+      if (bankBox && bankText) {
+        const hasBank = Boolean((companySettings.bankDetails || '').trim());
+        bankBox.classList.toggle('hidden', !hasBank);
+        bankText.textContent = companySettings.bankDetails || '';
+      }
+
+      // Pied de page
+      setField('company-footer', companySettings.footerNote || `${companySettings.name || 'MCO GROUPE'}`);
+
+      // Détails facture
+      setField('number', currentInvoice.number || 'FAC-000');
+      setField('date', formatDateFR(currentInvoice.date));
+      const dueRow = primary.querySelector('[data-field="dueDate-row"]');
+      if (dueRow) {
+        dueRow.classList.toggle('hidden', !currentInvoice.dueDate);
+      }
+      setField('dueDate', formatDateFR(currentInvoice.dueDate));
+
+      // Client
+      setField('clientName', (currentInvoice.clientName || '').trim() || 'Client Passager');
+      const addrEl = primary.querySelector('[data-field="clientAddress"]');
+      const phoneEl = primary.querySelector('[data-field="clientPhone"]');
+      const emailEl = primary.querySelector('[data-field="clientEmail"]');
+      if (addrEl) {
+        addrEl.textContent = currentInvoice.clientAddress || '';
+        addrEl.classList.toggle('hidden', !currentInvoice.clientAddress);
+      }
+      if (phoneEl) {
+        phoneEl.textContent = currentInvoice.clientPhone || '';
+        phoneEl.classList.toggle('hidden', !currentInvoice.clientPhone);
+      }
+      if (emailEl) {
+        emailEl.textContent = currentInvoice.clientEmail || '';
+        emailEl.classList.toggle('hidden', !currentInvoice.clientEmail);
+      }
+
+      // Lignes d'articles (compactage automatique si >= 7 lignes)
+      const tbody = primary.querySelector('[data-field="items-body"]');
+      const currency = currentInvoice.currency || 'Ar';
+      const isCompact = currentInvoice.items.length >= 7;
+      const cellPad = isCompact ? 'py-1' : 'py-1.5';
+
+      if (tbody) {
+        tbody.innerHTML = currentInvoice.items.map(item => {
+          const lineTotal = (Number(item.qty) || 0) * (Number(item.price) || 0);
+          return `
+            <tr>
+              <td class="${cellPad} pr-2 text-zinc-900 font-medium break-words">${escapeHtml(item.description || '—')}</td>
+              <td class="${cellPad} text-center font-mono-num text-zinc-700">${item.qty || 0}</td>
+              <td class="${cellPad} text-right font-mono-num text-zinc-700">${formatMoney(item.price, currency)}</td>
+              <td class="${cellPad} text-right font-mono-num font-semibold text-zinc-950">${formatMoney(lineTotal, currency)}</td>
+            </tr>
+          `;
+        }).join('');
+      }
+
+      // Notes
+      setField('notes', currentInvoice.notes || '');
+
+      // Totaux
+      const totals = calculateTotals(currentInvoice);
+      setField('subtotal', formatMoney(totals.subtotal, currency));
+
+      const discountRow = primary.querySelector('[data-field="discount-row"]');
+      if (discountRow) {
+        discountRow.classList.toggle('hidden', totals.discountRate <= 0);
+        setField('discount-rate', totals.discountRate);
+        setField('discount-amount', `- ${formatMoney(totals.discountAmount, currency)}`);
+      }
+
+      const taxRow = primary.querySelector('[data-field="tax-row"]');
+      if (taxRow) {
+        taxRow.classList.toggle('hidden', totals.taxRate <= 0);
+        setField('tax-rate', totals.taxRate);
+        setField('tax-amount', `+ ${formatMoney(totals.taxAmount, currency)}`);
+      }
+
+      setField('total', formatMoney(totals.total, currency));
+
+      // Tampon de statut (Payée / En attente / Rien pour Brouillon)
+      const stampEl = primary.querySelector('[data-field="stamp"]');
+      const stampLabel = primary.querySelector('[data-field="stamp-label"]');
+      const stampSub = primary.querySelector('[data-field="stamp-sub"]');
+      if (stampEl && stampLabel && stampSub) {
+        stampEl.classList.remove('hidden', 'invoice-stamp-paid', 'invoice-stamp-pending');
+        if (currentInvoice.status === 'Payée') {
+          stampEl.classList.add('invoice-stamp-paid');
+          stampLabel.textContent = 'PAYÉE';
+          stampSub.textContent = `${companySettings.name || 'MCO GROUPE'} • ${formatDateFR(currentInvoice.date)}`;
+        } else if (currentInvoice.status === 'En attente') {
+          stampEl.classList.add('invoice-stamp-pending');
+          stampLabel.textContent = 'EN ATTENTE, paiement en échéant ou partiel';
+          stampSub.textContent = companySettings.name || 'MCO GROUPE';
+        } else {
+          stampEl.classList.add('hidden');
+        }
+      }
+
+      // Clonage exact de la moitié gauche (A5 #1) vers la moitié droite (A5 #2)
+      // en régénérant des IDs SVG uniques pour éviter tout conflit de <textPath>
+      secondary.innerHTML = primary.innerHTML;
+      const secLogoSlot = secondary.querySelector('[data-field="logo-slot"]');
+      if (secLogoSlot) {
+        secLogoSlot.innerHTML = getLogoMarkup();
+      }
+    }
+
+    // =========================================================================
+    // 6. INITIALISATION AU CHARGEMENT DE LA PAGE
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      loadCompanySettings();
+      loadInvoicesDB();
+      createNewInvoice();
+    });
+
+    // =========================================================================
+    // 7. ENREGISTREMENT EN BASE, AUTO-COMPLÉTION CLIENT & NAVIGATION
+    // =========================================================================
+    function saveCurrentInvoice() {
+      const cleanNumber = (currentInvoice.number || '').trim();
+      if (!cleanNumber) {
+        showToast("Veuillez saisir un numéro de facture.", "error");
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+
+      if (editingInvoiceId) {
+        const index = invoicesDB.findIndex(inv => inv.id === editingInvoiceId);
+        if (index !== -1) {
+          invoicesDB[index] = {
+            ...JSON.parse(JSON.stringify(currentInvoice)),
+            id: editingInvoiceId,
+            updatedAt: nowIso
+          };
+          persistInvoicesDB();
+          showToast(`Facture ${cleanNumber} mise à jour dans la base !`);
+          return;
+        }
+      }
+
+      const newId = 'inv_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6);
+      const record = {
+        ...JSON.parse(JSON.stringify(currentInvoice)),
+        id: newId,
+        createdAt: nowIso,
+        updatedAt: nowIso
+      };
+
+      invoicesDB.unshift(record);
+      editingInvoiceId = newId;
+      currentInvoice.id = newId;
+      persistInvoicesDB();
+      updateEditBannerState();
+      showToast(`Facture ${cleanNumber} enregistrée dans la base de données !`);
+    }
+
+    function refreshSavedClientsDropdown() {
+      const select = document.getElementById('saved-clients-select');
+      const datalist = document.getElementById('clients-datalist');
+      if (!select || !datalist) return;
+
+      const clientsMap = new Map();
+      invoicesDB.forEach(inv => {
+        const name = (inv.clientName || '').trim();
+        if (name && !clientsMap.has(name.toLowerCase())) {
+          clientsMap.set(name.toLowerCase(), {
+            name,
+            phone: inv.clientPhone || '',
+            email: inv.clientEmail || '',
+            address: inv.clientAddress || ''
+          });
+        }
+      });
+
+      select.innerHTML = '<option value="">-- Clients enregistrés --</option>';
+      datalist.innerHTML = '';
+
+      clientsMap.forEach((client, key) => {
+        const opt = document.createElement('option');
+        opt.value = key;
+        opt.textContent = client.name;
+        select.appendChild(opt);
+
+        const dataOpt = document.createElement('option');
+        dataOpt.value = client.name;
+        datalist.appendChild(dataOpt);
+      });
+
+      window._cachedClientsMap = clientsMap;
+    }
+
+    function selectSavedClient(clientKey) {
+      if (!clientKey || !window._cachedClientsMap) return;
+      const client = window._cachedClientsMap.get(clientKey);
+      if (!client) return;
+
+      currentInvoice.clientName = client.name;
+      currentInvoice.clientPhone = client.phone;
+      currentInvoice.clientEmail = client.email;
+      currentInvoice.clientAddress = client.address;
+
+      document.getElementById('input-clientName').value = client.name;
+      document.getElementById('input-clientPhone').value = client.phone;
+      document.getElementById('input-clientEmail').value = client.email;
+      document.getElementById('input-clientAddress').value = client.address;
+
+      renderPreview();
+      showToast(`Coordonnées de "${client.name}" chargées.`);
+    }
+
+    function switchTab(tab) {
+      const viewEditor = document.getElementById('view-editor');
+      const viewDatabase = document.getElementById('view-database');
+      const viewCompany = document.getElementById('view-company');
+
+      const tabEditor = document.getElementById('tab-editor');
+      const tabDatabase = document.getElementById('tab-database');
+      const tabCompany = document.getElementById('tab-company');
+
+      const activeClass = 'flex items-center gap-2 px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-all bg-white text-zinc-900 shadow-sm';
+      const inactiveClass = 'flex items-center gap-2 px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-all text-zinc-600 hover:text-zinc-900';
+
+      if (viewEditor) viewEditor.classList.add('hidden');
+      if (viewDatabase) viewDatabase.classList.add('hidden');
+      if (viewCompany) viewCompany.classList.add('hidden');
+
+      if (tabEditor) tabEditor.className = inactiveClass;
+      if (tabDatabase) tabDatabase.className = inactiveClass;
+      if (tabCompany) tabCompany.className = inactiveClass;
+
+      if (tab === 'editor') {
+        if (viewEditor) viewEditor.classList.remove('hidden');
+        if (tabEditor) tabEditor.className = activeClass;
+        renderPreview();
+      } else if (tab === 'database') {
+        if (viewDatabase) viewDatabase.classList.remove('hidden');
+        if (tabDatabase) tabDatabase.className = activeClass;
+        renderDatabaseTable();
+      } else if (tab === 'company') {
+        if (viewCompany) viewCompany.classList.remove('hidden');
+        if (tabCompany) tabCompany.className = activeClass;
+        populateCompanyForm();
+        renderLogos();
+      }
+    }
+
+    // =========================================================================
+    // 8. VUE BASE DE DONNÉES, FILTRAGE & EXPORT JSON / CSV
+    // =========================================================================
+    function updateDatabaseStats() {
+      const total = invoicesDB.length;
+      const paid = invoicesDB.filter(i => i.status === 'Payée').length;
+      const pending = invoicesDB.filter(i => i.status === 'En attente').length;
+      const uniqueClients = new Set(invoicesDB.map(i => (i.clientName || '').trim().toLowerCase()).filter(Boolean)).size;
+
+      document.getElementById('db-count-badge').textContent = total;
+      document.getElementById('stat-total-count').textContent = total;
+      document.getElementById('stat-paid-count').textContent = paid;
+      document.getElementById('stat-pending-count').textContent = pending;
+      document.getElementById('stat-clients-count').textContent = uniqueClients;
+    }
+
+    function renderDatabaseTable() {
+      const search = (document.getElementById('db-search').value || '').toLowerCase().trim();
+      const statusFilter = document.getElementById('db-filter-status').value;
+      const tbody = document.getElementById('db-table-body');
+      const emptyState = document.getElementById('db-empty-state');
+
+      const filtered = invoicesDB.filter(inv => {
+        const matchesStatus = statusFilter === 'ALL' || inv.status === statusFilter;
+        const haystack = `${inv.number} ${inv.clientName} ${inv.date} ${formatDateFR(inv.date)}`.toLowerCase();
+        const matchesSearch = !search || haystack.includes(search);
+        return matchesStatus && matchesSearch;
+      });
+
+      tbody.innerHTML = '';
+
+      if (filtered.length === 0) {
+        emptyState.classList.remove('hidden');
+        return;
+      }
+
+      emptyState.classList.add('hidden');
+
+      filtered.forEach(inv => {
+        const totals = calculateTotals(inv);
+        let statusPill = 'border border-zinc-300 text-zinc-700 bg-zinc-50';
+        if (inv.status === 'Payée') statusPill = 'bg-zinc-900 text-white';
+        if (inv.status === 'Brouillon') statusPill = 'border border-dashed border-zinc-400 text-zinc-500';
+
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-zinc-50/90 transition';
+        tr.innerHTML = `
+          <td class="py-3.5 px-4 font-mono-num font-semibold text-zinc-900">${escapeHtml(inv.number)}</td>
+          <td class="py-3.5 px-4 text-zinc-600 text-xs sm:text-sm">${formatDateFR(inv.date)}</td>
+          <td class="py-3.5 px-4">
+            <div class="font-medium text-zinc-900">${escapeHtml(inv.clientName || 'Client non précisé')}</div>
+            <div class="text-xs text-zinc-400">${escapeHtml(inv.clientPhone || inv.clientEmail || '')}</div>
+          </td>
+          <td class="py-3.5 px-4 text-right font-mono-num font-semibold text-zinc-900">
+            ${formatMoney(totals.total, inv.currency || 'Ar')}
+          </td>
+          <td class="py-3.5 px-4 text-center">
+            <span class="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-medium ${statusPill}">
+              ${escapeHtml(inv.status)}
+            </span>
+          </td>
+          <td class="py-3.5 px-4 text-right">
+            <div class="inline-flex items-center justify-end gap-1.5">
+              <button onclick="loadInvoiceForReEdit('${inv.id}')"
+                class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-zinc-900 text-white hover:bg-zinc-800 transition">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
+                </svg>
+                Rééditer
+              </button>
+              <button onclick="quickPrintOrPdf('${inv.id}', 'print')" title="Imprimer en A4"
+                class="p-1.5 rounded-lg border border-zinc-200 text-zinc-700 hover:bg-zinc-100 transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
+                </svg>
+              </button>
+              <button onclick="quickPrintOrPdf('${inv.id}', 'pdf')" title="Télécharger en PDF A4"
+                class="p-1.5 rounded-lg border border-zinc-200 text-zinc-700 hover:bg-zinc-100 transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                </svg>
+              </button>
+              <button onclick="askDeleteInvoice('${inv.id}', '${escapeHtml(inv.number)}')" title="Supprimer"
+                class="p-1.5 rounded-lg border border-zinc-200 text-zinc-500 hover:text-red-600 hover:border-red-200 hover:bg-red-50 transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                </svg>
+              </button>
+            </div>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function quickPrintOrPdf(id, mode) {
+      loadInvoiceForReEdit(id);
+      if (mode === 'pdf') {
+        setTimeout(() => exportToPDF(), 250);
+      } else if (mode === 'print') {
+        setTimeout(() => printA4Invoice(), 200);
+      }
+    }
+
+    function askDeleteInvoice(id, number) {
+      const modal = document.getElementById('confirm-modal');
+      document.getElementById('confirm-modal-title').textContent = `Supprimer la facture ${number} ?`;
+      document.getElementById('confirm-modal-message').textContent = "Cette action supprimera définitivement cette facture de votre base de données locale.";
+      const actionBtn = document.getElementById('confirm-modal-action');
+      actionBtn.onclick = () => {
+        invoicesDB = invoicesDB.filter(inv => inv.id !== id);
+        if (editingInvoiceId === id) {
+          editingInvoiceId = null;
+          currentInvoice.id = null;
+          updateEditBannerState();
+        }
+        persistInvoicesDB();
+        renderDatabaseTable();
+        closeConfirmModal();
+        showToast(`Facture ${number} supprimée.`);
+      };
+      modal.classList.remove('hidden');
+    }
+
+    function closeConfirmModal() {
+      document.getElementById('confirm-modal').classList.add('hidden');
+    }
+
+    // Export / Import JSON & CSV
+    function exportDatabaseJSON() {
+      const payload = {
+        app: 'MCO GROUPE Facturation A4',
+        exportedAt: new Date().toISOString(),
+        companySettings,
+        invoices: invoicesDB
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `MCO_GROUPE_Base_Factures_${getTodayISO()}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast("Sauvegarde JSON téléchargée !");
+    }
+
+    function importDatabaseJSON(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          const importedList = Array.isArray(parsed) ? parsed : (parsed.invoices || []);
+          if (!Array.isArray(importedList)) throw new Error("Format invalide");
+
+          const existingIds = new Set(invoicesDB.map(i => i.id));
+          let addedCount = 0;
+          importedList.forEach(inv => {
+            if (inv && inv.number) {
+              if (!inv.id || existingIds.has(inv.id)) {
+                inv.id = 'inv_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7);
+              }
+              invoicesDB.push(inv);
+              addedCount++;
+            }
+          });
+
+          persistInvoicesDB();
+          renderDatabaseTable();
+          showToast(`${addedCount} facture(s) importée(s) avec succès !`);
+        } catch (err) {
+          showToast("Fichier JSON invalide.", "error");
+        }
+        event.target.value = '';
+      };
+      reader.readAsText(file);
+    }
+
+    function exportCSV() {
+      if (invoicesDB.length === 0) {
+        showToast("Aucune facture à exporter.", "error");
+        return;
+      }
+      const headers = ['Numero', 'Date', 'Echeance', 'Client', 'Telephone', 'Email', 'Total', 'Devise', 'Statut'];
+      const rows = invoicesDB.map(inv => {
+        const totals = calculateTotals(inv);
+        return [
+          inv.number,
+          inv.date,
+          inv.dueDate,
+          `"${(inv.clientName || '').replace(/"/g, '""')}"`,
+          `"${(inv.clientPhone || '').replace(/"/g, '""')}"`,
+          `"${(inv.clientEmail || '').replace(/"/g, '""')}"`,
+          totals.total,
+          inv.currency || 'Ar',
+          inv.status
+        ].join(';');
+      });
+
+      const csvContent = '\uFEFF' + [headers.join(';'), ...rows].join('\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `MCO_GROUPE_Factures_${getTodayISO()}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast("Export CSV téléchargé !");
+    }
+
+    // =========================================================================
+    // 9. IMPRESSION 2 × A5 SUR A4 PAYSAGE & EXPORT PDF EXACT (297mm × 210mm)
+    // =========================================================================
+    function printA4Invoice() {
+      const viewEditor = document.getElementById('view-editor');
+      if (viewEditor && viewEditor.classList.contains('hidden')) {
+        switchTab('editor');
+      }
+
+      renderPreview();
+
+      const originalTitle = document.title;
+      const scaleContainer = document.querySelector('.a4-scale-container');
+      const prevInlineTransform = scaleContainer ? scaleContainer.style.transform : '';
+      const prevInlineHeight = scaleContainer ? scaleContainer.style.height : '';
+
+      const safeNumber = (currentInvoice && currentInvoice.number) ? currentInvoice.number : 'Facture';
+      const safeClient = (currentInvoice && currentInvoice.clientName) ? ` - ${currentInvoice.clientName.trim()}` : '';
+      document.title = `${safeNumber}${safeClient}`;
+
+      if (scaleContainer) {
+        scaleContainer.style.transform = 'none';
+        scaleContainer.style.height = '210mm';
+      }
+
+      const restoreAfterPrint = () => {
+        document.title = originalTitle;
+        if (scaleContainer) {
+          scaleContainer.style.transform = prevInlineTransform;
+          scaleContainer.style.height = prevInlineHeight;
+        }
+        window.removeEventListener('afterprint', restoreAfterPrint);
+      };
+
+      window.addEventListener('afterprint', restoreAfterPrint);
+
+      requestAnimationFrame(() => {
+        setTimeout(() => {
+          window.print();
+          setTimeout(restoreAfterPrint, 1000);
+        }, 80);
+      });
+    }
+
+    async function exportToPDF() {
+      const btn = document.getElementById('btn-export-pdf');
+      const originalHTML = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = `<span>Génération PDF...</span>`;
+
+      let wrapper = null;
+      try {
+        renderPreview();
+        const element = document.getElementById('invoice-print-area');
+        if (!element) throw new Error('Élément de facture introuvable');
+
+        // Conversion exacte mm -> px (96 DPI) pour éviter toute troncature ou décalage html2canvas
+        const pxWidth = Math.round(297 * 96 / 25.4);   // 1123 px
+        const pxHeight = Math.round(210 * 96 / 25.4);  // 794 px
+
+        wrapper = document.createElement('div');
+        wrapper.style.position = 'fixed';
+        wrapper.style.left = '-10000px';
+        wrapper.style.top = '0';
+        wrapper.style.width = `${pxWidth}px`;
+        wrapper.style.height = `${pxHeight}px`;
+        wrapper.style.overflow = 'hidden';
+        wrapper.style.pointerEvents = 'none';
+        wrapper.style.backgroundColor = '#ffffff';
+
+        const clone = element.cloneNode(true);
+        clone.id = 'invoice-pdf-clone';
+        clone.style.position = 'relative';
+        clone.style.left = '0';
+        clone.style.top = '0';
+        clone.style.transform = 'none';
+        clone.style.width = `${pxWidth}px`;
+        clone.style.minWidth = `${pxWidth}px`;
+        clone.style.maxWidth = `${pxWidth}px`;
+        clone.style.height = `${pxHeight}px`;
+        clone.style.minHeight = `${pxHeight}px`;
+        clone.style.maxHeight = `${pxHeight}px`;
+        clone.style.boxShadow = 'none';
+        clone.style.border = 'none';
+        clone.style.borderRadius = '0';
+        clone.style.margin = '0';
+
+        wrapper.appendChild(clone);
+        document.body.appendChild(wrapper);
+
+        // Convertir les SVG (logos) en images raster nettes pour contourner les bugs html2canvas sur <textPath>
+        const svgs = clone.querySelectorAll('svg');
+        for (const svg of svgs) {
+          try {
+            const serializer = new XMLSerializer();
+            let svgStr = serializer.serializeToString(svg);
+            if (!svgStr.includes('xmlns="http://www.w3.org/2000/svg"')) {
+              svgStr = svgStr.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+            }
+            const svgBlob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
+            const svgUrl = URL.createObjectURL(svgBlob);
+
+            const imgEl = await new Promise((resolve, reject) => {
+              const img = new Image();
+              img.onload = () => resolve(img);
+              img.onerror = reject;
+              img.src = svgUrl;
+            });
+
+            const svgCanvas = document.createElement('canvas');
+            svgCanvas.width = 440;
+            svgCanvas.height = 440;
+            const ctx = svgCanvas.getContext('2d');
+            ctx.drawImage(imgEl, 0, 0, 440, 440);
+            URL.revokeObjectURL(svgUrl);
+
+            const pngImg = document.createElement('img');
+            pngImg.src = svgCanvas.toDataURL('image/png');
+            pngImg.style.width = '100%';
+            pngImg.style.height = '100%';
+            pngImg.style.objectFit = 'contain';
+            svg.parentNode.replaceChild(pngImg, svg);
+          } catch (svgErr) {
+            // Conserver le SVG brut en repli si la conversion échoue
+          }
+        }
+
+        // Laisser le navigateur effectuer le rendu complet et charger les polices avant capture
+        if (document.fonts && document.fonts.ready) {
+          await document.fonts.ready;
+        }
+        await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 80)));
+
+        const canvas = await html2canvas(clone, {
+          scale: 2,
+          width: pxWidth,
+          height: pxHeight,
+          windowWidth: pxWidth,
+          windowHeight: pxHeight,
+          scrollX: 0,
+          scrollY: 0,
+          useCORS: true,
+          allowTaint: true,
+          backgroundColor: '#ffffff',
+          logging: false
+        });
+
+        const imgData = canvas.toDataURL('image/jpeg', 0.96);
+        const jsPDFConstructor = (window.jspdf && window.jspdf.jsPDF) || window.jsPDF;
+        if (!jsPDFConstructor) throw new Error('Bibliothèque jsPDF non chargée');
+
+        // Format A4 paysage exact : 297mm × 210mm (2 factures A5 côte à côte)
+        const pdf = new jsPDFConstructor({
+          orientation: 'landscape',
+          unit: 'mm',
+          format: 'a4',
+          compress: true
+        });
+
+        pdf.addImage(imgData, 'JPEG', 0, 0, 297, 210);
+
+        const safeNum = (currentInvoice.number || 'FAC').replace(/[^a-zA-Z0-9_-]/g, '_');
+        const safeClient = (currentInvoice.clientName || 'Client').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+        pdf.save(`Facture_2xA5_${safeNum}_${safeClient}.pdf`);
+
+        showToast("PDF A4 paysage (2 × A5) téléchargé !");
+      } catch (err) {
+        console.error('Erreur génération PDF:', err);
+        showToast("Erreur lors de la création du PDF. Utilisez « Imprimer (2 × A5) » → Enregistrer en PDF si besoin.", "error");
+      } finally {
+        if (wrapper && wrapper.parentNode) {
+          wrapper.parentNode.removeChild(wrapper);
+        }
+        btn.disabled = false;
+        btn.innerHTML = originalHTML;
+      }
+    }
+
+    // =========================================================================
+    // 10. UTILITAIRES (ÉCHAPPEMENT HTML & NOTIFICATIONS TOAST)
+    // =========================================================================
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const bgClass = type === 'error' ? 'bg-red-600 text-white' : 'bg-zinc-900 text-white';
+
+      toast.className = `${bgClass} px-4 py-2.5 rounded-xl shadow-lg text-xs sm:text-sm font-medium flex items-center gap-2 transition-all duration-300 transform translate-y-2 opacity-0`;
+      toast.innerHTML = `
+        <span class="w-2 h-2 rounded-full ${type === 'error' ? 'bg-white' : 'bg-emerald-400'}"></span>
+        <span>${escapeHtml(message)}</span>
+      `;
+      container.appendChild(toast);
+
+      requestAnimationFrame(() => {
+        toast.classList.remove('translate-y-2', 'opacity-0');
+      });
+
+      setTimeout(() => {
+        toast.classList.add('translate-y-2', 'opacity-0');
+        setTimeout(() => toast.remove(), 300);
+      }, 3000);
+    }
+  </script>
+</body>
+</html>
