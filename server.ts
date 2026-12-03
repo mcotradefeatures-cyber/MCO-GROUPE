@@ -1,19 +1,20 @@
 import 'dotenv/config';
-import express, { Request, Response } from 'express';
+import express, { type Request, type Response } from 'express';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import {
-  CompanySettingsPayload,
+  type CompanySettingsPayload,
   createInvoiceForUser,
   deleteInvoiceForUser,
   getCompanySettingsByUserId,
-  InvoiceItemPayload,
-  InvoicePayload,
+  type InvoiceItemPayload,
+  type InvoicePayload,
   listInvoicesByUserId,
   updateInvoiceForUser,
   upsertCompanySettings,
 } from './src/db/invoices.ts';
-import { AuthRequest, requireAuth } from './src/middleware/auth.ts';
+import { type AuthRequest, requireAuth } from './src/middleware/auth.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -225,7 +226,12 @@ async function startServer() {
     }
   });
 
-  if (process.env.NODE_ENV !== 'production') {
+  const isProduction =
+    process.env.NODE_ENV === 'production' ||
+    Boolean(process.env.RAILWAY_ENVIRONMENT) ||
+    Boolean(process.env.RAILWAY_PROJECT_ID);
+
+  if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -234,9 +240,16 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
+    const indexPath = path.join(distDir, 'index.html');
     app.use(express.static(distDir));
     app.get('*', (_req: Request, res: Response) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+      if (fs.existsSync(indexPath)) {
+        res.sendFile(indexPath);
+      } else {
+        res
+          .status(503)
+          .send('Application build missing. Please run npm run build.');
+      }
     });
   }
 
@@ -245,4 +258,7 @@ async function startServer() {
   });
 }
 
-startServer();
+startServer().catch((err) => {
+  console.error('Fatal server startup error:', err);
+  process.exit(1);
+});
