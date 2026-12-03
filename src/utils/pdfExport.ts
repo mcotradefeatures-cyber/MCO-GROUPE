@@ -90,6 +90,18 @@ export async function exportInvoiceAreaToPdf(
       }
     }
 
+    const imgs = Array.from(clone.querySelectorAll('img'));
+    await Promise.all(
+      imgs.map((img) =>
+        img.complete
+          ? Promise.resolve()
+          : new Promise<void>((resolve) => {
+              img.onload = () => resolve();
+              img.onerror = () => resolve();
+            })
+      )
+    );
+
     if (document.fonts && document.fonts.ready) {
       await document.fonts.ready;
     }

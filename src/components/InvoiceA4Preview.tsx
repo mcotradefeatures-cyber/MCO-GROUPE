@@ -162,8 +162,12 @@ function A5HalfCopy({
         </div>
       </div>
 
-      <div className="pt-2.5">
-        <div className="flex justify-between items-start gap-3 border-t border-zinc-200 pt-2.5">
+      <div
+        className={`${
+          invoice.items.length >= 6 ? 'mt-5' : 'mt-10'
+        } pt-3 border-t border-zinc-200`}
+      >
+        <div className="flex justify-between items-start gap-3">
           <div className="w-[50%] text-[8px] text-zinc-500 leading-relaxed space-y-1.5">
             <div>
               <p className="font-semibold text-zinc-700 uppercase tracking-wider text-[7.5px] mb-0.5">
@@ -184,29 +188,40 @@ function A5HalfCopy({
           </div>
 
           <div className="w-[50%] flex flex-col items-end">
-            <div className="pb-3.5 pr-2 min-h-[54px] flex items-center justify-end overflow-visible">
-              {invoice.status !== 'Brouillon' && (
-                <div
-                  className={`invoice-stamp py-1.5 px-3 ${
-                    invoice.status === 'Payée'
-                      ? 'invoice-stamp-paid'
-                      : 'invoice-stamp-pending'
-                  }`}
-                >
-                  <span className="text-[8.5px] leading-[1.25] block">
-                    {invoice.status === 'Payée'
-                      ? 'PAYÉE'
-                      : 'EN ATTENTE, paiement en échéant ou partiel'}
-                  </span>
-                  <span className="text-[6.5px] tracking-[0.12em] font-semibold leading-[1.3] mt-0.5 block">
-                    {invoice.status === 'Payée'
-                      ? `${company.name || 'MCO GROUPE'} • ${formatDateFR(
-                          invoice.date
-                        )}`
-                      : company.name || 'MCO GROUPE'}
-                  </span>
-                </div>
-              )}
+            <div className="pb-4 pr-1 min-h-[60px] w-full flex items-center justify-end overflow-visible">
+              <div className="relative inline-flex items-center justify-center">
+                {invoice.status !== 'Brouillon' && (
+                  <div
+                    className={`invoice-stamp py-1.5 px-3 ${
+                      invoice.status === 'Payée'
+                        ? 'invoice-stamp-paid'
+                        : 'invoice-stamp-pending'
+                    }`}
+                  >
+                    <span className="text-[8.5px] leading-[1.25] block">
+                      {invoice.status === 'Payée'
+                        ? 'PAYÉE'
+                        : 'EN ATTENTE, paiement en échéant ou partiel'}
+                    </span>
+                    <span className="text-[6.5px] tracking-[0.12em] font-semibold leading-[1.3] mt-0.5 block">
+                      {invoice.status === 'Payée'
+                        ? `${company.name || 'MCO GROUPE'} • ${formatDateFR(
+                            invoice.date
+                          )}`
+                        : company.name || 'MCO GROUPE'}
+                    </span>
+                  </div>
+                )}
+                <img
+                  src="/signature-mco.png"
+                  alt="Signature RAKOTONIAINA Marcello"
+                  className={
+                    invoice.status !== 'Brouillon'
+                      ? 'pointer-events-none select-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-[42%] h-[15.5mm] max-w-[50mm] w-auto object-contain z-10 opacity-95 -rotate-2'
+                      : 'pointer-events-none select-none h-[14mm] max-w-[50mm] w-auto object-contain opacity-95 -rotate-2'
+                  }
+                />
+              </div>
             </div>
 
             <div className="w-full space-y-1 text-[8.5px]">
@@ -244,7 +259,7 @@ function A5HalfCopy({
           </div>
         </div>
 
-        <div className="mt-3 pt-2 pb-0.5 border-t border-zinc-100 flex items-center justify-between gap-2 text-[7px] leading-[1.45] text-zinc-400">
+        <div className="mt-3.5 pt-2 pb-0.5 border-t border-zinc-100 flex items-center justify-between gap-2 text-[7px] leading-[1.45] text-zinc-400">
           <span className="max-w-[78%] break-words">
             {company.footerNote || company.name || 'MCO GROUPE'}
           </span>
