@@ -35,3 +35,27 @@ export const requireAuth = async (
     return res.status(401).json({ error: 'Non autorisé : jeton invalide.' });
   }
 };
+
+export const optionalAuth = async (
+  req: AuthRequest,
+  _res: Response,
+  next: NextFunction
+) => {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.split('Bearer ')[1];
+    try {
+      const decodedToken = await adminAuth.verifyIdToken(token);
+      req.user = decodedToken;
+      const dbUser = await getOrCreateUser(
+        decodedToken.uid,
+        decodedToken.email ?? '',
+        decodedToken.name ?? ''
+      );
+      req.dbUserId = dbUser.id;
+    } catch {
+      // Continue in shared workspace mode even if optional token expired
+    }
+  }
+  next();
+};

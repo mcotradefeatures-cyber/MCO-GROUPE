@@ -1,6 +1,8 @@
 import { db } from './index.ts';
 import { users } from './schema.ts';
 
+const SHARED_WORKSPACE_UID = 'shared-workspace';
+
 export async function getOrCreateUser(
   uid: string,
   email: string,
@@ -30,4 +32,13 @@ export async function getOrCreateUser(
       cause: error,
     });
   }
+}
+
+export async function getSharedWorkspaceUserId(): Promise<number> {
+  const user = await getOrCreateUser(
+    SHARED_WORKSPACE_UID,
+    'workspace@mcogroupe.mg',
+    'Espace Partagé'
+  );
+  return user.id;
 }

@@ -29,7 +29,7 @@ export const createPool = () => {
       database: process.env.SQL_DB_NAME,
       ssl: sslConfig,
       max: 10,
-      connectionTimeoutMillis: 15000,
+      connectionTimeoutMillis: 25000,
     });
 
     global._postgresPool.on('error', (err) => {

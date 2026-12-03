@@ -5,16 +5,20 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import {
   type CompanySettingsPayload,
-  createInvoiceForUser,
-  deleteInvoiceForUser,
-  getCompanySettingsByUserId,
+  createSharedInvoice,
+  deleteSharedInvoice,
+  getSharedCompanySettings,
   type InvoiceItemPayload,
   type InvoicePayload,
-  listInvoicesByUserId,
-  updateInvoiceForUser,
-  upsertCompanySettings,
+  listAllSharedInvoices,
+  updateSharedInvoice,
+  upsertSharedCompanySettings,
 } from './src/db/invoices.ts';
-import { type AuthRequest, requireAuth } from './src/middleware/auth.ts';
+import {
+  type AuthRequest,
+  optionalAuth,
+  requireAuth,
+} from './src/middleware/auth.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -120,9 +124,9 @@ async function startServer() {
     });
   });
 
-  app.get('/api/company', requireAuth, async (req: AuthRequest, res: Response) => {
+  app.get('/api/company', optionalAuth, async (_req: AuthRequest, res: Response) => {
     try {
-      const settings = await getCompanySettingsByUserId(req.dbUserId!);
+      const settings = await getSharedCompanySettings();
       res.json({ settings });
     } catch (error) {
       console.error('GET /api/company failed:', error);
@@ -130,12 +134,12 @@ async function startServer() {
     }
   });
 
-  app.put('/api/company', requireAuth, async (req: AuthRequest, res: Response) => {
+  app.put('/api/company', optionalAuth, async (req: AuthRequest, res: Response) => {
     try {
       const payload = sanitizeCompanyPayload(
         (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>
       );
-      const saved = await upsertCompanySettings(req.dbUserId!, payload);
+      const saved = await upsertSharedCompanySettings(payload);
       res.json({ settings: saved });
     } catch (error) {
       const message =
@@ -144,9 +148,9 @@ async function startServer() {
     }
   });
 
-  app.get('/api/invoices', requireAuth, async (req: AuthRequest, res: Response) => {
+  app.get('/api/invoices', optionalAuth, async (_req: AuthRequest, res: Response) => {
     try {
-      const list = await listInvoicesByUserId(req.dbUserId!);
+      const list = await listAllSharedInvoices();
       res.json({ invoices: list });
     } catch (error) {
       console.error('GET /api/invoices failed:', error);
@@ -154,12 +158,12 @@ async function startServer() {
     }
   });
 
-  app.post('/api/invoices', requireAuth, async (req: AuthRequest, res: Response) => {
+  app.post('/api/invoices', optionalAuth, async (req: AuthRequest, res: Response) => {
     try {
       const payload = sanitizeInvoicePayload(
         (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>
       );
-      const created = await createInvoiceForUser(req.dbUserId!, payload);
+      const created = await createSharedInvoice(req.dbUserId, payload);
       res.status(201).json({ invoice: created });
     } catch (error) {
       const message =
@@ -168,14 +172,14 @@ async function startServer() {
     }
   });
 
-  app.post('/api/invoices/import', requireAuth, async (req: AuthRequest, res: Response) => {
+  app.post('/api/invoices/import', optionalAuth, async (req: AuthRequest, res: Response) => {
     try {
       const rawList = Array.isArray(req.body?.invoices) ? req.body.invoices : [];
       const createdInvoices = [];
       for (const item of rawList.slice(0, 200)) {
         if (!item || typeof item !== 'object') continue;
         const payload = sanitizeInvoicePayload(item as Record<string, unknown>);
-        const created = await createInvoiceForUser(req.dbUserId!, payload);
+        const created = await createSharedInvoice(req.dbUserId, payload);
         createdInvoices.push(created);
       }
       res.status(201).json({ importedCount: createdInvoices.length, invoices: createdInvoices });
@@ -186,7 +190,7 @@ async function startServer() {
     }
   });
 
-  app.put('/api/invoices/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+  app.put('/api/invoices/:id', optionalAuth, async (req: AuthRequest, res: Response) => {
     const invoiceId = Number.parseInt(req.params.id, 10);
     if (!Number.isInteger(invoiceId) || invoiceId <= 0) {
       return res.status(400).json({ error: 'Identifiant de facture invalide.' });
@@ -196,7 +200,7 @@ async function startServer() {
       const payload = sanitizeInvoicePayload(
         (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>
       );
-      const updated = await updateInvoiceForUser(req.dbUserId!, invoiceId, payload);
+      const updated = await updateSharedInvoice(invoiceId, payload);
       if (!updated) {
         return res.status(404).json({ error: 'Facture introuvable.' });
       }
@@ -208,14 +212,14 @@ async function startServer() {
     }
   });
 
-  app.delete('/api/invoices/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+  app.delete('/api/invoices/:id', optionalAuth, async (req: AuthRequest, res: Response) => {
     const invoiceId = Number.parseInt(req.params.id, 10);
     if (!Number.isInteger(invoiceId) || invoiceId <= 0) {
       return res.status(400).json({ error: 'Identifiant de facture invalide.' });
     }
 
     try {
-      const ok = await deleteInvoiceForUser(req.dbUserId!, invoiceId);
+      const ok = await deleteSharedInvoice(invoiceId);
       if (!ok) {
         return res.status(404).json({ error: 'Facture introuvable.' });
       }

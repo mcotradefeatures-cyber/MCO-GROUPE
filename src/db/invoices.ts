@@ -1,6 +1,7 @@
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { asc, desc, eq, inArray } from 'drizzle-orm';
 import { db } from './index.ts';
 import { companySettings, invoiceItems, invoices } from './schema.ts';
+import { getSharedWorkspaceUserId } from './users.ts';
 
 export interface CompanySettingsPayload {
   name: string;
@@ -42,31 +43,39 @@ export interface InvoicePayload {
   items: InvoiceItemPayload[];
 }
 
-export async function getCompanySettingsByUserId(userId: number) {
+export async function getSharedCompanySettings() {
   try {
-    const rows = await db
+    const sharedUserId = await getSharedWorkspaceUserId();
+    const sharedRows = await db
       .select()
       .from(companySettings)
-      .where(eq(companySettings.userId, userId));
-    return rows[0] ?? null;
+      .where(eq(companySettings.userId, sharedUserId));
+    if (sharedRows[0]) {
+      return sharedRows[0];
+    }
+
+    const fallbackRows = await db
+      .select()
+      .from(companySettings)
+      .orderBy(desc(companySettings.updatedAt), desc(companySettings.id))
+      .limit(1);
+    return fallbackRows[0] ?? null;
   } catch (error) {
-    console.error('Database query failed in getCompanySettingsByUserId:', error);
+    console.error('Database query failed in getSharedCompanySettings:', error);
     throw new Error('Impossible de charger les paramètres entreprise.', {
       cause: error,
     });
   }
 }
 
-export async function upsertCompanySettings(
-  userId: number,
-  data: CompanySettingsPayload
-) {
+export async function upsertSharedCompanySettings(data: CompanySettingsPayload) {
   try {
+    const sharedUserId = await getSharedWorkspaceUserId();
     const now = new Date();
     const result = await db
       .insert(companySettings)
       .values({
-        userId,
+        userId: sharedUserId,
         name: data.name,
         tagline: data.tagline,
         phone: data.phone,
@@ -109,19 +118,18 @@ export async function upsertCompanySettings(
 
     return result[0];
   } catch (error) {
-    console.error('Database query failed in upsertCompanySettings:', error);
+    console.error('Database query failed in upsertSharedCompanySettings:', error);
     throw new Error('Impossible de sauvegarder les paramètres entreprise.', {
       cause: error,
     });
   }
 }
 
-export async function listInvoicesByUserId(userId: number) {
+export async function listAllSharedInvoices() {
   try {
     const invoiceRows = await db
       .select()
       .from(invoices)
-      .where(eq(invoices.userId, userId))
       .orderBy(desc(invoices.updatedAt), desc(invoices.id));
 
     if (invoiceRows.length === 0) return [];
@@ -163,22 +171,23 @@ export async function listInvoicesByUserId(userId: number) {
       updatedAt: inv.updatedAt?.toISOString() ?? undefined,
     }));
   } catch (error) {
-    console.error('Database query failed in listInvoicesByUserId:', error);
+    console.error('Database query failed in listAllSharedInvoices:', error);
     throw new Error('Impossible de charger les factures.', { cause: error });
   }
 }
 
-export async function createInvoiceForUser(
-  userId: number,
+export async function createSharedInvoice(
+  actorUserId: number | undefined,
   payload: InvoicePayload
 ) {
   try {
+    const ownerId = actorUserId ?? (await getSharedWorkspaceUserId());
     return await db.transaction(async (tx) => {
       const now = new Date();
       const [inserted] = await tx
         .insert(invoices)
         .values({
-          userId,
+          userId: ownerId,
           number: payload.number,
           status: payload.status,
           date: payload.date,
@@ -230,13 +239,12 @@ export async function createInvoiceForUser(
       };
     });
   } catch (error) {
-    console.error('Database query failed in createInvoiceForUser:', error);
+    console.error('Database query failed in createSharedInvoice:', error);
     throw new Error('Impossible de créer la facture.', { cause: error });
   }
 }
 
-export async function updateInvoiceForUser(
-  userId: number,
+export async function updateSharedInvoice(
   invoiceId: number,
   payload: InvoicePayload
 ) {
@@ -260,7 +268,7 @@ export async function updateInvoiceForUser(
           notes: payload.notes,
           updatedAt: now,
         })
-        .where(and(eq(invoices.id, invoiceId), eq(invoices.userId, userId)))
+        .where(eq(invoices.id, invoiceId))
         .returning();
 
       if (!updated) {
@@ -305,23 +313,23 @@ export async function updateInvoiceForUser(
       };
     });
   } catch (error) {
-    console.error('Database query failed in updateInvoiceForUser:', error);
+    console.error('Database query failed in updateSharedInvoice:', error);
     throw new Error('Impossible de mettre à jour la facture.', {
       cause: error,
     });
   }
 }
 
-export async function deleteInvoiceForUser(userId: number, invoiceId: number) {
+export async function deleteSharedInvoice(invoiceId: number) {
   try {
     const deleted = await db
       .delete(invoices)
-      .where(and(eq(invoices.id, invoiceId), eq(invoices.userId, userId)))
+      .where(eq(invoices.id, invoiceId))
       .returning({ id: invoices.id });
 
     return deleted.length > 0;
   } catch (error) {
-    console.error('Database query failed in deleteInvoiceForUser:', error);
+    console.error('Database query failed in deleteSharedInvoice:', error);
     throw new Error('Impossible de supprimer la facture.', { cause: error });
   }
 }

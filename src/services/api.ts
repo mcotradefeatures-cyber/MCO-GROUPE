@@ -7,18 +7,22 @@ import {
 const STORAGE_KEY_INVOICES = 'mco_groupe_invoices_db_v1';
 const STORAGE_KEY_COMPANY = 'mco_groupe_company_settings_v1';
 
-async function authFetch<T>(
+async function apiFetch<T>(
   url: string,
-  token: string,
+  token?: string | null,
   options: RequestInit = {}
 ): Promise<T> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((options.headers as Record<string, string>) || {}),
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
   const response = await fetch(url, {
     ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-      ...(options.headers || {}),
-    },
+    headers,
   });
 
   const data = await response.json().catch(() => ({}));
@@ -67,9 +71,9 @@ export function saveLocalInvoices(invoices: InvoiceRecord[]): void {
 }
 
 export async function fetchCompanySettingsApi(
-  token: string
+  token?: string | null
 ): Promise<CompanySettings | null> {
-  const data = await authFetch<{ settings: CompanySettings | null }>(
+  const data = await apiFetch<{ settings: CompanySettings | null }>(
     '/api/company',
     token
   );
@@ -77,10 +81,10 @@ export async function fetchCompanySettingsApi(
 }
 
 export async function saveCompanySettingsApi(
-  token: string,
-  settings: CompanySettings
+  settings: CompanySettings,
+  token?: string | null
 ): Promise<CompanySettings> {
-  const data = await authFetch<{ settings: CompanySettings }>(
+  const data = await apiFetch<{ settings: CompanySettings }>(
     '/api/company',
     token,
     {
@@ -91,8 +95,10 @@ export async function saveCompanySettingsApi(
   return data.settings;
 }
 
-export async function fetchInvoicesApi(token: string): Promise<InvoiceRecord[]> {
-  const data = await authFetch<{ invoices: InvoiceRecord[] }>(
+export async function fetchInvoicesApi(
+  token?: string | null
+): Promise<InvoiceRecord[]> {
+  const data = await apiFetch<{ invoices: InvoiceRecord[] }>(
     '/api/invoices',
     token
   );
@@ -100,10 +106,10 @@ export async function fetchInvoicesApi(token: string): Promise<InvoiceRecord[]> 
 }
 
 export async function createInvoiceApi(
-  token: string,
-  invoice: InvoiceRecord
+  invoice: InvoiceRecord,
+  token?: string | null
 ): Promise<InvoiceRecord> {
-  const data = await authFetch<{ invoice: InvoiceRecord }>(
+  const data = await apiFetch<{ invoice: InvoiceRecord }>(
     '/api/invoices',
     token,
     {
@@ -115,11 +121,11 @@ export async function createInvoiceApi(
 }
 
 export async function updateInvoiceApi(
-  token: string,
   id: string,
-  invoice: InvoiceRecord
+  invoice: InvoiceRecord,
+  token?: string | null
 ): Promise<InvoiceRecord> {
-  const data = await authFetch<{ invoice: InvoiceRecord }>(
+  const data = await apiFetch<{ invoice: InvoiceRecord }>(
     `/api/invoices/${encodeURIComponent(id)}`,
     token,
     {
@@ -130,8 +136,11 @@ export async function updateInvoiceApi(
   return data.invoice;
 }
 
-export async function deleteInvoiceApi(token: string, id: string): Promise<void> {
-  await authFetch<{ deleted: boolean }>(
+export async function deleteInvoiceApi(
+  id: string,
+  token?: string | null
+): Promise<void> {
+  await apiFetch<{ deleted: boolean }>(
     `/api/invoices/${encodeURIComponent(id)}`,
     token,
     {
@@ -141,10 +150,10 @@ export async function deleteInvoiceApi(token: string, id: string): Promise<void>
 }
 
 export async function importInvoicesApi(
-  token: string,
-  invoices: InvoiceRecord[]
+  invoices: InvoiceRecord[],
+  token?: string | null
 ): Promise<InvoiceRecord[]> {
-  const data = await authFetch<{ invoices: InvoiceRecord[] }>(
+  const data = await apiFetch<{ invoices: InvoiceRecord[] }>(
     '/api/invoices/import',
     token,
     {
