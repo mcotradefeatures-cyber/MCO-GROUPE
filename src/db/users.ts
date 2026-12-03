@@ -1,4 +1,4 @@
-import { db } from './index.ts';
+import { db, ensureSchemaReady } from './index.ts';
 import { users } from './schema.ts';
 
 const SHARED_WORKSPACE_UID = 'shared-workspace';
@@ -9,6 +9,7 @@ export async function getOrCreateUser(
   displayName = ''
 ) {
   try {
+    await ensureSchemaReady();
     const result = await db
       .insert(users)
       .values({

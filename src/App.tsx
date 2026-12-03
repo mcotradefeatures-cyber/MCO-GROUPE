@@ -109,6 +109,7 @@ function BillingAppShell() {
   const companyDirtyRef = useRef(false);
   const companyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const companySaveInFlightRef = useRef(false);
+  const companySavePromiseRef = useRef<Promise<boolean> | null>(null);
   const companyPendingResaveRef = useRef(false);
 
   const showToast = useCallback(
@@ -239,7 +240,7 @@ function BillingAppShell() {
   }, [persistInvoiceNow]);
 
   const persistCompanyNow = useCallback(
-    async (explicitToast = false) => {
+    async (explicitToast = false): Promise<boolean> => {
       if (companyTimerRef.current) {
         clearTimeout(companyTimerRef.current);
         companyTimerRef.current = null;
@@ -248,46 +249,58 @@ function BillingAppShell() {
       const snapshot = companyRef.current;
       saveLocalCompanySettings(snapshot);
 
-      if (companySaveInFlightRef.current) {
-        companyPendingResaveRef.current = true;
-        return;
+      if (companySaveInFlightRef.current && companySavePromiseRef.current) {
+        if (!explicitToast) {
+          companyPendingResaveRef.current = true;
+          return companySavePromiseRef.current;
+        }
+        await companySavePromiseRef.current;
       }
 
       companySaveInFlightRef.current = true;
       setAutoSaveState('saving');
       if (explicitToast) setIsSaving(true);
 
-      try {
-        const token = user ? await getFreshToken() : null;
-        const saved = await saveCompanySettingsApi(snapshot, token);
-        const merged = { ...DEFAULT_COMPANY_SETTINGS, ...saved };
-        saveLocalCompanySettings(merged);
+      const runPromise = (async (): Promise<boolean> => {
+        let didSave = false;
+        try {
+          const token = user ? await getFreshToken() : null;
+          const saved = await saveCompanySettingsApi(companyRef.current, token);
+          const merged = { ...DEFAULT_COMPANY_SETTINGS, ...saved };
+          saveLocalCompanySettings(merged);
 
-        if (!companyPendingResaveRef.current) {
-          companyDirtyRef.current = false;
-        }
-        setAutoSaveState('saved');
-        if (explicitToast) {
-          showToast('Informations entreprise enregistrées.');
-        }
-      } catch (err) {
-        setAutoSaveState('local');
-        if (explicitToast) {
-          const msg =
-            err instanceof Error
-              ? err.message
-              : 'Sauvegarde locale entreprise effectuée.';
-          showToast(msg, 'error');
-        }
-      } finally {
-        companySaveInFlightRef.current = false;
-        if (explicitToast) setIsSaving(false);
+          if (!companyPendingResaveRef.current) {
+            companyDirtyRef.current = false;
+          }
+          setAutoSaveState('saved');
+          didSave = true;
+          if (explicitToast) {
+            showToast('Informations entreprise enregistrées.');
+          }
+        } catch (err) {
+          setAutoSaveState('local');
+          if (explicitToast) {
+            const msg =
+              err instanceof Error
+                ? err.message
+                : 'Impossible de sauvegarder les paramètres entreprise.';
+            showToast(msg, 'error');
+          }
+        } finally {
+          companySaveInFlightRef.current = false;
+          companySavePromiseRef.current = null;
+          if (explicitToast) setIsSaving(false);
 
-        if (companyPendingResaveRef.current) {
-          companyPendingResaveRef.current = false;
-          void persistCompanyNow(false);
+          if (companyPendingResaveRef.current) {
+            companyPendingResaveRef.current = false;
+            void persistCompanyNow(false);
+          }
         }
-      }
+        return didSave;
+      })();
+
+      companySavePromiseRef.current = runPromise;
+      return runPromise;
     },
     [user, getFreshToken, showToast]
   );
@@ -392,30 +405,40 @@ function BillingAppShell() {
 
   const handleUpdateInvoiceField = useCallback(
     <K extends keyof InvoiceRecord>(field: K, value: InvoiceRecord[K]) => {
-      setCurrentInvoice((prev) => ({ ...prev, [field]: value }));
+      setCurrentInvoice((prev) => {
+        const next = { ...prev, [field]: value };
+        currentInvoiceRef.current = next;
+        return next;
+      });
       scheduleInvoiceAutoSave();
     },
     [scheduleInvoiceAutoSave]
   );
 
   const handleAddItem = useCallback(() => {
-    setCurrentInvoice((prev) => ({
-      ...prev,
-      items: [...prev.items, { description: '', qty: 1, price: 0 }],
-    }));
+    setCurrentInvoice((prev) => {
+      const next = {
+        ...prev,
+        items: [...prev.items, { description: '', qty: 1, price: 0 }],
+      };
+      currentInvoiceRef.current = next;
+      return next;
+    });
     scheduleInvoiceAutoSave();
   }, [scheduleInvoiceAutoSave]);
 
   const handleRemoveItem = useCallback(
     (index: number) => {
       setCurrentInvoice((prev) => {
-        if (prev.items.length <= 1) {
-          return { ...prev, items: [{ description: '', qty: 1, price: 0 }] };
-        }
-        return {
-          ...prev,
-          items: prev.items.filter((_, idx) => idx !== index),
-        };
+        const next =
+          prev.items.length <= 1
+            ? { ...prev, items: [{ description: '', qty: 1, price: 0 }] }
+            : {
+                ...prev,
+                items: prev.items.filter((_, idx) => idx !== index),
+              };
+        currentInvoiceRef.current = next;
+        return next;
       });
       scheduleInvoiceAutoSave();
     },
@@ -428,12 +451,16 @@ function BillingAppShell() {
       field: 'description' | 'qty' | 'price',
       value: string | number
     ) => {
-      setCurrentInvoice((prev) => ({
-        ...prev,
-        items: prev.items.map((item, idx) =>
-          idx === index ? { ...item, [field]: value } : item
-        ),
-      }));
+      setCurrentInvoice((prev) => {
+        const next = {
+          ...prev,
+          items: prev.items.map((item, idx) =>
+            idx === index ? { ...item, [field]: value } : item
+          ),
+        };
+        currentInvoiceRef.current = next;
+        return next;
+      });
       scheduleInvoiceAutoSave();
     },
     [scheduleInvoiceAutoSave]
@@ -443,13 +470,17 @@ function BillingAppShell() {
     (clientKey: string) => {
       const client = savedClients.find((c) => c.key === clientKey);
       if (!client) return;
-      setCurrentInvoice((prev) => ({
-        ...prev,
-        clientName: client.name,
-        clientPhone: client.phone,
-        clientEmail: client.email,
-        clientAddress: client.address,
-      }));
+      setCurrentInvoice((prev) => {
+        const next = {
+          ...prev,
+          clientName: client.name,
+          clientPhone: client.phone,
+          clientEmail: client.email,
+          clientAddress: client.address,
+        };
+        currentInvoiceRef.current = next;
+        return next;
+      });
       scheduleInvoiceAutoSave();
       showToast(`Coordonnées de "${client.name}" chargées.`);
     },
@@ -463,19 +494,25 @@ function BillingAppShell() {
     }
     invoiceDirtyRef.current = false;
     setAutoSaveState('idle');
-    setCurrentInvoice(createEmptyInvoice(invoicesRef.current, companyRef.current));
+    const empty = createEmptyInvoice(invoicesRef.current, companyRef.current);
+    currentInvoiceRef.current = empty;
+    setCurrentInvoice(empty);
   }, []);
 
   const handleDuplicateAsNew = useCallback(() => {
-    setCurrentInvoice((prev) => ({
-      ...prev,
-      id: null,
-      number: generateNextInvoiceNumber(
-        invoicesRef.current,
-        companyRef.current.invoicePrefix
-      ),
-      date: getTodayISO(),
-    }));
+    setCurrentInvoice((prev) => {
+      const next = {
+        ...prev,
+        id: null,
+        number: generateNextInvoiceNumber(
+          invoicesRef.current,
+          companyRef.current.invoicePrefix
+        ),
+        date: getTodayISO(),
+      };
+      currentInvoiceRef.current = next;
+      return next;
+    });
     scheduleInvoiceAutoSave();
     showToast('Facture dupliquée.');
   }, [scheduleInvoiceAutoSave, showToast]);
@@ -488,6 +525,7 @@ function BillingAppShell() {
     <K extends keyof CompanySettings>(field: K, value: CompanySettings[K]) => {
       setCompany((prev) => {
         const next = { ...prev, [field]: value };
+        companyRef.current = next;
         saveLocalCompanySettings(next);
         return next;
       });
@@ -498,6 +536,7 @@ function BillingAppShell() {
 
   const handleResetCompanyDefaults = useCallback(() => {
     const defaults = { ...DEFAULT_COMPANY_SETTINGS };
+    companyRef.current = defaults;
     setCompany(defaults);
     saveLocalCompanySettings(defaults);
     scheduleCompanyAutoSave();
@@ -505,8 +544,10 @@ function BillingAppShell() {
   }, [scheduleCompanyAutoSave, showToast]);
 
   const handleSaveCompanyAndReturn = useCallback(async () => {
-    await persistCompanyNow(true);
-    setActiveTab('editor');
+    const saved = await persistCompanyNow(true);
+    if (saved) {
+      setActiveTab('editor');
+    }
   }, [persistCompanyNow]);
 
   const handleDeleteInvoice = useCallback(

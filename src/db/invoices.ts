@@ -1,5 +1,5 @@
 import { asc, desc, eq, inArray } from 'drizzle-orm';
-import { db } from './index.ts';
+import { db, ensureSchemaReady } from './index.ts';
 import { companySettings, invoiceItems, invoices } from './schema.ts';
 import { getSharedWorkspaceUserId } from './users.ts';
 
@@ -127,6 +127,7 @@ export async function upsertSharedCompanySettings(data: CompanySettingsPayload) 
 
 export async function listAllSharedInvoices() {
   try {
+    await ensureSchemaReady();
     const invoiceRows = await db
       .select()
       .from(invoices)
@@ -249,6 +250,7 @@ export async function updateSharedInvoice(
   payload: InvoicePayload
 ) {
   try {
+    await ensureSchemaReady();
     return await db.transaction(async (tx) => {
       const now = new Date();
       const [updated] = await tx
@@ -322,6 +324,7 @@ export async function updateSharedInvoice(
 
 export async function deleteSharedInvoice(invoiceId: number) {
   try {
+    await ensureSchemaReady();
     const deleted = await db
       .delete(invoices)
       .where(eq(invoices.id, invoiceId))

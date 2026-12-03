@@ -23,11 +23,14 @@ if (!password) {
 
 const isUnixSocket = sqlHost.startsWith('/');
 const isLocalHost = sqlHost === 'localhost' || sqlHost === '127.0.0.1';
-const sqlPort = process.env.SQL_PORT ? Number(process.env.SQL_PORT) : 5432;
-const ssl =
-  process.env.SQL_SSL === 'true'
+const parsedPort = process.env.SQL_PORT ? Number(process.env.SQL_PORT) : 5432;
+const sqlPort =
+  Number.isInteger(parsedPort) && parsedPort > 0 ? parsedPort : 5432;
+const ssl = isUnixSocket
+  ? false
+  : process.env.SQL_SSL === 'true'
     ? { rejectUnauthorized: false }
-    : process.env.SQL_SSL === 'false' || isUnixSocket || isLocalHost
+    : process.env.SQL_SSL === 'false' || isLocalHost
       ? false
       : { rejectUnauthorized: false };
 

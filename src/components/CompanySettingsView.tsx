@@ -28,20 +28,59 @@ export function CompanySettingsView({
     if (!file) return;
     if (!file.type.startsWith('image/')) {
       onToast('Veuillez choisir un fichier image valide.', 'error');
+      e.target.value = '';
       return;
     }
-    if (file.size > 450_000) {
-      onToast('Image trop volumineuse (maximum 450 Ko).', 'error');
+    if (file.size > 8_000_000) {
+      onToast('Image trop volumineuse (maximum 8 Mo).', 'error');
+      e.target.value = '';
       return;
     }
 
     const reader = new FileReader();
+    reader.onerror = () => {
+      onToast("Impossible de lire l'image sélectionnée.", 'error');
+    };
     reader.onload = (ev) => {
-      const result = String(ev.target?.result || '');
-      if (result) {
-        onUpdateField('customLogoDataUrl', result);
-        onToast('Logo personnalisé importé.');
-      }
+      const rawDataUrl = String(ev.target?.result || '');
+      if (!rawDataUrl) return;
+
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxDim = 512;
+          const natW = img.naturalWidth || img.width || maxDim;
+          const natH = img.naturalHeight || img.height || maxDim;
+          const scale = Math.min(1, maxDim / Math.max(natW, natH));
+          const width = Math.max(1, Math.round(natW * scale));
+          const height = Math.max(1, Math.round(natH * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            onUpdateField('customLogoDataUrl', rawDataUrl);
+            onToast('Logo personnalisé importé.');
+            return;
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+          let optimized = canvas.toDataURL('image/png');
+          if (optimized.length > 450_000) {
+            optimized = canvas.toDataURL('image/webp', 0.88);
+          }
+          if (optimized.length > 450_000) {
+            optimized = canvas.toDataURL('image/jpeg', 0.86);
+          }
+          onUpdateField('customLogoDataUrl', optimized);
+          onToast('Logo personnalisé importé.');
+        } catch {
+          onToast("Impossible de traiter l'image du logo.", 'error');
+        }
+      };
+      img.onerror = () => {
+        onToast("Format d'image non pris en charge.", 'error');
+      };
+      img.src = rawDataUrl;
     };
     reader.readAsDataURL(file);
     e.target.value = '';
@@ -98,7 +137,7 @@ export function CompanySettingsView({
                 Importer une image de logo
                 <input
                   type="file"
-                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  accept="image/*"
                   className="hidden"
                   onChange={handleLogoUpload}
                 />
